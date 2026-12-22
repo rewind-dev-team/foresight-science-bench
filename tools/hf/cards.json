@@ -1,0 +1,252 @@
+[
+  {
+    "task_id": "fs-01",
+    "domain": "Analytical Chemistry & Separations",
+    "summary": "Four ionic analytes produce overlapping signals in a capillary electrophoresis detector. Estimate their amounts and the toxicity index of each sample as voltage and temperature vary."
+  },
+  {
+    "task_id": "fs-02",
+    "domain": "Earth & Environmental Sciences",
+    "summary": "A soil core loses water under stepped vacuum drying. Predict condensate and exhaust totals for each half of the run, then estimate how much water and deuterium tracer remain."
+  },
+  {
+    "task_id": "fs-03",
+    "domain": "Waves, Optics & Spectral Theory",
+    "summary": "Use complex vibration scans to characterize a flexural metamaterial plate. Predict its displacement field, transmission and mobility under new test conditions."
+  },
+  {
+    "task_id": "fs-04",
+    "domain": "Dynamical Systems & Kinetics",
+    "summary": "Use terminal voltage and casing temperature measurements from a lithium-ion cell to forecast voltage, core temperature and the final concentration profile in an active particle."
+  },
+  {
+    "task_id": "fs-05",
+    "domain": "Earth & Environmental Sciences",
+    "summary": "Infer a poroelastic basin model, predict pressure and settlement, and balance five load and well protocols under a shared control budget. Evaluate the optimized controls in the nonlinear model."
+  },
+  {
+    "task_id": "fs-06",
+    "domain": "Dynamical Systems & Kinetics",
+    "summary": "A pneumatic rod reverses direction under changing loads. Predict its tip motion, base torque, final shape and peak responses."
+  },
+  {
+    "task_id": "fs-07",
+    "domain": "Waves, Optics & Spectral Theory",
+    "summary": "Calibrate a two-fluid model of helium II and forecast heat transport. Design a common sampling schedule for five experiments with correlated thermometer errors and shared offsets."
+  },
+  {
+    "task_id": "fs-08",
+    "domain": "Analytical Chemistry & Separations",
+    "summary": "Use optical traces from a two-pass chromatographic separation to predict the collected mass and the fraction of the R enantiomer in each timed cut."
+  },
+  {
+    "task_id": "fs-09",
+    "domain": "Dynamical Systems & Kinetics",
+    "summary": "Use noisy recordings from three connected cortical areas to forecast excitatory firing rates during new pulse and chirp experiments."
+  },
+  {
+    "task_id": "fs-10",
+    "domain": "Solid Mechanics & Materials",
+    "summary": "A wafer rests on compliant pins under four independently controlled vacuum zones. Predict how many pins stay in contact, the peak lift-off and the reaction force in each quadrant."
+  },
+  {
+    "task_id": "fs-11",
+    "domain": "Waves, Optics & Spectral Theory",
+    "summary": "Use noisy boundary measurements to predict eigenvalues, logarithmic boundary weights and Green function traces for new probes and Robin boundary conditions."
+  },
+  {
+    "task_id": "fs-12",
+    "domain": "Dynamical Systems & Kinetics",
+    "summary": "An inhibitor binds an enzyme through reversible capture and rearrangement. Forecast product concentration, bound inhibitor and instantaneous reaction rate in new assays."
+  },
+  {
+    "task_id": "fs-13",
+    "domain": "Earth & Environmental Sciences",
+    "summary": "Use laboratory friction measurements to forecast shear stress and slip velocity during velocity surges and slide–hold–slide experiments."
+  },
+  {
+    "task_id": "fs-14",
+    "domain": "Dynamical Systems & Kinetics",
+    "summary": "Use calibration discharges from a tokamak to predict two temperature signals, the signed loop voltage and the final radial temperature profile in new discharges."
+  },
+  {
+    "task_id": "fs-15",
+    "domain": "Earth & Environmental Sciences",
+    "summary": "Use glacier GPS records to forecast downstream velocity, ice flux through a gate and the final thickness profile under five decade-long climate scenarios."
+  },
+  {
+    "task_id": "fs-16",
+    "domain": "Earth & Environmental Sciences",
+    "summary": "Predict surface temperature, top-of-atmosphere energy flux and equilibrium warming in a climate column subject to changes in sunlight, carbon dioxide and aerosols."
+  },
+  {
+    "task_id": "fs-17",
+    "domain": "Earth & Environmental Sciences",
+    "summary": "Use gauged floods to forecast water level, sediment flux at the outlet and changes in bed elevation during new floods in the same river reach."
+  },
+  {
+    "task_id": "fs-18",
+    "domain": "Solid Mechanics & Materials",
+    "summary": "Use calibration tests on an alloy to predict the three in-plane stress components as fresh specimens undergo different strain and temperature histories."
+  },
+  {
+    "task_id": "fs-19",
+    "domain": "Thermodynamics & Heat Transfer",
+    "summary": "A thermal store exchanges heat with two fluid loops. Predict heat delivery, losses through the jacket and the final state of the storage system under changing flow conditions."
+  },
+  {
+    "task_id": "fs-20",
+    "domain": "Analytical Chemistry & Separations",
+    "summary": "Measurements at two optical path lengths combine absorbance and fluorescence signals. Estimate the solute concentrations, turbidity and unquenched fluorescence yield."
+  },
+  {
+    "task_id": "fs-21",
+    "domain": "Analytical Chemistry & Separations",
+    "summary": "Five metabolites overlap in chromatograms recorded at three wavelengths. Estimate their amounts and the sample bioactivity across changes in pH and solvent gradient."
+  },
+  {
+    "task_id": "fs-22",
+    "domain": "Analytical Chemistry & Separations",
+    "summary": "A column separates two metal complexes in forward and reverse flow. Predict the mass collected in a timed interval and the fraction of isomer X."
+  },
+  {
+    "task_id": "fs-23",
+    "domain": "Dynamical Systems & Kinetics",
+    "summary": "Four surface species desorb together during a temperature ramp. Use mass spectrometry traces to estimate their surface coverages and the risk of coke formation."
+  },
+  {
+    "task_id": "fs-24",
+    "domain": "Dynamical Systems & Kinetics",
+    "summary": "A catalytic microreactor alternates between feed and purge stages. Predict product and byproduct yields over the schedule and the deposit remaining in the bed."
+  },
+  {
+    "task_id": "fs-25",
+    "domain": "Analytical Chemistry & Separations",
+    "summary": "Five volatile compounds produce overlapping infrared chromatograms. Estimate their amounts and the resulting odor index as oven temperature and carrier pressure change."
+  },
+  {
+    "task_id": "fs-26",
+    "domain": "Thermodynamics & Heat Transfer",
+    "summary": "A thermal store contains two phase-change powders. Use calorimetry scans to predict how much latent heat each releases on the final cooling ramp and when their combined delivery reaches a specified target."
+  },
+  {
+    "task_id": "fs-27",
+    "domain": "Fluid Mechanics & Transport",
+    "summary": "Use velocity and wave measurements to characterize a flume. Predict the first critical wave speed and the corresponding wave height, profile, mode and curvature."
+  },
+  {
+    "task_id": "fs-28",
+    "domain": "Fluid Mechanics & Transport",
+    "summary": "Four water pockets exchange fluid through a spring-loaded fracture system. Predict transition pressures, local water inventories, work and heat as the connections change."
+  },
+  {
+    "task_id": "fs-29",
+    "domain": "Solid Mechanics & Materials",
+    "summary": "A display rests on two pads that share loads and can be replaced separately. Estimate permanent shortening, the number of replacements and the peak settlement of the center."
+  },
+  {
+    "task_id": "fs-30",
+    "domain": "Waves, Optics & Spectral Theory",
+    "summary": "An optical relay experiences heat spreading during an exposure. Compare light acquisition and delivery at different carriage positions and predict how much of the optical correction survives the traverse."
+  },
+  {
+    "task_id": "fs-31",
+    "domain": "Fluid Mechanics & Transport",
+    "summary": "Two independently wired lanes of a ceramic strip store ionic charge. Predict charge in each stripe at specified events and net charge crossing the measurement boundary over each interval."
+  },
+  {
+    "task_id": "fs-32",
+    "domain": "Thermodynamics & Heat Transfer",
+    "summary": "Track argon from an enriched cylinder through a laminated charger. Predict how much of that gas reaches each outlet and how much remains in each internal bay."
+  },
+  {
+    "task_id": "fs-33",
+    "domain": "Solid Mechanics & Materials",
+    "summary": "Repeated impressions alter a copper drypoint plate. Forecast the tone and fringe of the prints and the changes in the area and position of the metal features."
+  },
+  {
+    "task_id": "fs-34",
+    "domain": "Thermodynamics & Heat Transfer",
+    "summary": "A thermal sampler thaws in stages as flow removes an indicator. Predict the liquid fraction after each stage and the total indicator mass recovered during service."
+  },
+  {
+    "task_id": "fs-35",
+    "domain": "Thermodynamics & Heat Transfer",
+    "summary": "Water moves between two basins in an insulated flume. Predict the average specific enthalpy of each basin’s overflow and the heat left in its shelf water at shutdown."
+  },
+  {
+    "task_id": "fs-36",
+    "domain": "Analytical Chemistry & Separations",
+    "summary": "Two fluorescent tracers travel through a capillary and reverse direction. Predict the mass collected during a timed return window and the fraction belonging to tracer A."
+  },
+  {
+    "task_id": "fs-37",
+    "domain": "Fluid Mechanics & Transport",
+    "summary": "A liquid bridge connects a disk to a circular rim as liquid is withdrawn. Predict the first loss of static stability and the corresponding volume, withdrawal, force and waist diameter."
+  },
+  {
+    "task_id": "fs-38",
+    "domain": "Solid Mechanics & Materials",
+    "summary": "A shallow arch moves from a calibration frame to a rocking load beam. Predict the first snap setting, the work returned at the handle and the final arch profile."
+  },
+  {
+    "task_id": "fs-39",
+    "domain": "Waves, Optics & Spectral Theory",
+    "summary": "Two coupled optical loops operate under reversed pickup bias. Forecast the transmitted fraction of pulse energy and the arrival time of its centroid at the interferometer output."
+  },
+  {
+    "task_id": "fs-40",
+    "domain": "Waves, Optics & Spectral Theory",
+    "summary": "Two neon streams contribute to an unresolved spectral line. Estimate the mean and lower tenth percentile of band flux and the probability that slit flux falls below a minimum."
+  },
+  {
+    "task_id": "fs-41",
+    "domain": "Solid Mechanics & Materials",
+    "summary": "A diaphragm comes from an unknown rack position. Use its qualification record to predict snap probabilities, clearance events and residual curvature under different loading plans."
+  },
+  {
+    "task_id": "fs-42",
+    "domain": "Fluid Mechanics & Transport",
+    "summary": "Two stirred oil pockets exchange fluid through a rocking transfer cell. Track how much oil from each source occupies each pocket and how much energy the interface dissipates."
+  },
+  {
+    "task_id": "fs-43",
+    "domain": "Analytical Chemistry & Separations",
+    "summary": "Four solutes overlap in chromatographic detector traces. Use calibration standards to predict the amounts of each solute and the activity of eight environmental samples."
+  },
+  {
+    "task_id": "fs-44",
+    "domain": "Thermodynamics & Heat Transfer",
+    "summary": "A drying tray loses water through evaporation and drainage. Forecast the mean evaporation and collection rates in each half of a run and the final isotope inventory on each deck."
+  },
+  {
+    "task_id": "fs-45",
+    "domain": "Thermodynamics & Heat Transfer",
+    "summary": "Two brine wells exchange heat through a shared calorimeter. Predict heat draw, temperature recovery and the mass of solid and liquid left in each well after interrupted cooling."
+  },
+  {
+    "task_id": "fs-46",
+    "domain": "Earth & Environmental Sciences",
+    "summary": "A sediment tray undergoes two deposition and grading campaigns. Reconstruct the deposits and estimate the mass contribution and mean age of material in oblique samples."
+  },
+  {
+    "task_id": "fs-47",
+    "domain": "Solid Mechanics & Materials",
+    "summary": "A diaphragm changes shape and temperature when part of its support is released. Predict when displacement first reaches a threshold and map the bending energy, temperature rise and contact fraction."
+  },
+  {
+    "task_id": "fs-48",
+    "domain": "Waves, Optics & Spectral Theory",
+    "summary": "A ceramic rail carries a returning pulse and exchanges heat through a jacket. Predict the echoes recorded by two strips and the latent heat collected at each terminal during quenching."
+  },
+  {
+    "task_id": "fs-49",
+    "domain": "Fluid Mechanics & Transport",
+    "summary": "An optical trap transports a bead along a retraced path in a reversing fluid circulation. Predict the mean work done by the moving trap and the mean final optical potential energy."
+  },
+  {
+    "task_id": "fs-50",
+    "domain": "Fluid Mechanics & Transport",
+    "summary": "Use pooled tracer measurements to estimate mobile and stagnant water volumes in a snow column. Predict blue dye recovery during a counterflush and red dye retained at the middle site."
+  }
+]

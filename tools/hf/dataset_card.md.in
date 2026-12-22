@@ -1,0 +1,235 @@
+---
+pretty_name: Foresight Science
+language:
+- en
+size_categories:
+- n<1K
+tags:
+- scientific-computing
+- benchmark
+- code-generation
+- numerical-methods
+configs:
+- config_name: default
+  data_files:
+  - split: test
+    path: task_cards.parquet
+---
+
+# Foresight Science
+
+**50 scientific programming tasks · 100 evaluation studies · version @VERSION@**
+
+Can a model write one Python program that predicts the results of two
+unseen studies? Each Foresight Science task specifies a scientific setting,
+the observations available at runtime and the quantities to predict.
+The same program must work on both studies without feedback.
+
+This dataset includes the task catalog, prompts and the evaluation ZIP.
+The ZIP contains the test inputs, scoring specifications and **target arrays**.
+Give only the prompt to the model. Reference programs are kept separately.
+
+## Explore a task
+
+For example, in `fs-10` a wafer rests on compliant pins. Four vacuum
+zones can pull the wafer down. The program predicts contact counts, peak
+lift-off and the reaction force in each quadrant.
+
+The default **test** split has one row per task. From the root of a local
+copy, install `datasets` and run the following example.
+
+```python
+from datasets import load_dataset
+
+tasks = load_dataset("parquet", data_files={"test": "task_cards.parquet"}, split="test")
+wafer = next(row for row in tasks if row["task_id"] == "fs-10")
+print(wafer["summary"])
+print(wafer["prompt"])
+```
+
+Use the exact `prompt` string for a benchmark run. The summary, category
+and timing metadata are for browsing and evaluation. Do not append them
+to the model input. The prompt mentions a time limit without giving its
+numeric value. The grader enforces the per-study limit in the catalog.
+A source file over 1 MiB after fence removal fails that task without
+execution. The remaining tasks are scored normally.
+
+## Coverage
+
+@COVERAGE@
+
+We grouped 31 detailed disciplines into seven categories for browsing.
+Each discipline appears in one category. For example, enzyme kinetics and
+cortical network dynamics both appear under **Dynamical Systems & Kinetics**.
+The original discipline labels remain available in `subdomain`. Categories
+have no effect on model inputs or scoring. Each task carries the same weight.
+
+## Fields
+
+| Field | Type | Meaning |
+|---|---|---|
+| `task_id` | string | Stable identifier in this snapshot |
+| `title` | string | Task title |
+| `summary` | string | Short description of observations and prediction targets |
+| `domain` | string | Primary browsing category |
+| `subdomain` | string | Detailed discipline from the task catalog |
+| `prompt` | string | Full English instruction sent to the model |
+| `n_components` | int32 | Number of named output components |
+| `reference_time` | float64 | Frozen combined A+B reference runtime in seconds |
+| `time_limit` | float64 | Per-study wall-clock limit in seconds |
+| `prompt_sha256` | string | SHA-256 of the exact UTF-8 prompt |
+
+## Files
+
+| File | Purpose |
+|---|---|
+| [task_cards.parquet](task_cards.parquet) | Default preview and complete task rows |
+| [prompts.jsonl](prompts.jsonl) | Minimal task ID, prompt and digest export |
+| [metadata/tasks.json](metadata/tasks.json) | Task metadata without prompt text |
+| [metadata/reference_times.json](metadata/reference_times.json) | Frozen reference seconds by task ID |
+| [eval.yaml](eval.yaml) | Machine-readable description of this evaluation protocol |
+| [@EVALUATION_ZIP@](@EVALUATION_ZIP@) | A/B inputs, numerical targets and grading specifications |
+| [SHA256SUMS](SHA256SUMS) | Checksums of every other dataset file |
+
+## Evaluation
+
+Give the instruction to a model once, with no tools or execution feedback.
+Freeze the returned program and run it separately on A and B as
+`python solve.py INPUT.npz OUTPUT.npz`. The evaluator uses a network-disabled
+Linux container with two CPUs and 4 GiB RAM. Each study has 25 times the
+combined reference runtime, including imports and I/O.
+
+Each output must have the required shape and finite values. Every element
+must satisfy its component's absolute and relative tolerances. The feasibility
+checks below apply where specified. Pass@1 is the fraction of tasks that pass both studies. Secondary results include
+Mean Q, efficiency on passing tasks (EAP averaged across all tasks),
+output tokens per solved task and output spent on non-passes. An empty
+submission counts as a failed attempt. Infrastructure failures leave the
+run incomplete.
+
+Install the matching Foresight Science CLI and build the Linux grading
+container following the code repository's quick start. From this dataset
+directory, keep the evaluation ZIP intact. The commands below use the
+ZIP in place. Put `solve.py` in the parent directory and choose a new
+output directory outside the dataset for each run. This keeps the
+dataset inventory unchanged for checksum and catalog verification.
+
+```sh
+foresight verify --data .
+foresight grade --data . --task fs-10 --submission ../solve.py --out ../runs/fs-10
+```
+
+The CLI verification above checks the pinned evaluation ZIP only.
+For the entire eight-file catalog, install the matching code repository's
+`tools/hf/requirements.txt` dependencies. In the code repository run
+`python tools/hf/catalog.py verify --output ../huggingface`, substituting
+the path to this dataset directory if needed. This checks prompts, Parquet,
+metadata, scoring specifications, target separation and checksums.
+Verification allows Git metadata and matching Hugging Face download
+metadata and locks. Add `--strict` when checking a clean release directory.
+
+For a blind run, keep the evaluation archive on the grading machine.
+Anyone with the full archive can read the targets. The separate reference
+programs are unnecessary for grading a model response.
+
+### Feasibility checks
+
+In addition to the element-wise tolerances, both studies must satisfy
+the following conditions. Unless a row specifies otherwise, allow an
+absolute residual or inequality excess of 1e-6. Apply each limit once.
+The shared-age fit uses 1e-5 days. The chord and force-balance checks
+use the allowances in the table. Do not clip submitted values.
+
+| Task | Output | Conditions |
+|---|---|---|
+| fs-01 | `toxicity_index` | Recompute toxicity_index from submitted amount @ toxicity_factors. Each reported value must match this weighted sum within 1e-6. |
+| fs-02 | `split_condensate_g`, `split_exhaust_g`, `retained_final` | Every mass is nonnegative. |
+| fs-05 | `control` | The last five entries sum to zero. All six have magnitude at most 0.20 and their squared norm is at most 0.075. |
+| fs-06 | `final_centerline_xy_m`, `peak_diagnostics` | The last point of final_centerline_xy_m must match the last tip_xy_m sample in both coordinates for each query. The reported peak torque magnitude in peak_diagnostics column 0 must be at least the largest absolute sampled tau_base_Nm in that query. Include the origin before the 24 final points. Each consecutive Euclidean distance must be at most 0.40/24 + 0.00044 m (the allowance covers two absolute coordinate tolerances). |
+| fs-07 | `sample_weight` | Each entry lies in [0, 0.16], the total is 1 and the sum of index times weight is 8, using zero-based indices. |
+| fs-07 | `gain_cov` | Maximum absolute entry of G − Gᵀ is at most 1e-6. The smallest eigenvalue of (G + Gᵀ)/2 is at least −1e-6. |
+| fs-10 | `contact_count` | Each entry is in [0, 24] and within 1e-6 of an integer. |
+| fs-10 | `quadrant_reaction_N` | Each upward reaction sum is nonnegative. For each service case, subtract wafer_weight_N and the extra downward load (last service_cases column) from the sum of the four quadrant_reaction_N values to get y. Let X be the first four service_cases columns. Fit f = numpy.linalg.lstsq(X, y, rcond=None)[0]. The largest absolute entry of X @ f - y must not exceed 0.20 N (four absolute quadrant tolerances). |
+| fs-16 | `surface_temp_K`, `toa_flux_W_m2` | For surface_temp_K and toa_flux_W_m2, every padded entry must equal the last valid submitted value in its row. Use query_sample_length to count the valid entries. |
+| fs-20 | `true_unquenched_yield` | Let C be submitted concentrations_uM and Y be submitted true_unquenched_yield. Use one matrix of yields shared by all samples. With F = numpy.linalg.lstsq(C, Y, rcond=None)[0], the largest absolute entry of C @ F - Y must be at most 1e-6. |
+| fs-21 | `bioactivity` | Recompute bioactivity from submitted amount @ bioactivity_weights. Each reported value must match this weighted sum within 1e-6. |
+| fs-22 | `isomer_X_frac` | Each entry lies in [0, 1]. |
+| fs-23 | `coke_risk` | Recompute coke_risk from submitted coverage @ risk_weights. Each reported value must match this weighted sum within 1e-6. |
+| fs-25 | `odor_index` | Recompute odor_index from submitted amount @ odor_weights. Each reported value must match this weighted sum within 1e-6. |
+| fs-32 | `pocket_mass` | Each gas volume is nonnegative. |
+| fs-33 | `halo`, `edition` | Each halo must be nonnegative. Each edition must be in [0, 40] and within 1e-6 of an integer. It must equal the leading count of acceptable sheets computed from submitted density and halo. Compare each field directly to its inclusive limits without shifting the thresholds. Stop counting at the first rejection. |
+| fs-34 | `liquid` | Every mass fraction lies in [0, 1]. |
+| fs-41 | `snap_cdf`, `clear`, `forward_clear` | All are in [0, 1]. The CDF is nondecreasing between adjacent cuts along the last axis. The joint probability `forward_clear` cannot exceed `clear` at the same ticket and plan. |
+| fs-42 | `contents`, `interface_loss` | Each oil volume and dissipated work value is nonnegative. |
+| fs-43 | `activity` | Recompute activity from submitted amount @ activity_per_amount. Each reported value must match this weighted sum within 1e-6. |
+| fs-45 | `cake_g` | Each dry mass is nonnegative. |
+| fs-46 | `spectrum`, `age` | Each collected mass in spectrum must be nonnegative within 1e-6. Each window must have strictly positive total mass. Within each lot, normalize each window’s spectrum by its total to form rows of W. Let a contain the submitted age values in matching order. Check every split into two nonempty consecutive campaigns. Within each campaign the delivery ages must be affine in delivery index, with a separate intercept and slope per campaign. For each split, form a matrix B with one row per delivery and four columns (an indicator and a zero-based local index for each campaign, both zero outside it). Set X = W @ B and fit b = numpy.linalg.lstsq(X, a, rcond=None)[0]. At least one split per lot must give a maximum absolute entry of X @ b - a of at most 1e-5 days. |
+| fs-47 | `contact` | Each entry lies in [0, 1]. |
+
+A violation on either study fails the task, gives zero EAP, and
+sets the affected component's quality to zero across both studies.
+Cross-field violations count against the checked output in the table.
+For the endpoint check this is final_centerline_xy_m. For the torque
+bound this is peak_diagnostics. The two fitted relationships check
+internal consistency without establishing the true spectra or dates. Other
+components retain their usual quality calculation. A well-formed
+infeasible prediction is a `scientific_error`. Timeout, execution
+and format errors retain their normal precedence.
+
+## Selection and reporting
+
+Foresight Science comprises 50 scientific programming tasks. Model-based pilot evaluations informed task selection and refinement. Results should be interpreted within the scope of this curated challenge set.
+
+For a blind evaluation, send only the exact prompt once and freeze the
+first response before grading. Keep both test data and targets out of
+the model's context. Report the dataset version, model, reasoning effort,
+output budget, execution host and any prior access to tasks or answers.
+Keep development trials separate from new evaluation results.
+
+The A and B targets use closed tolerance intervals. As a release
+check, at least one required entry per task must have disjoint intervals
+between studies. This rules out one fixed numerical output passing both
+studies. It does not establish that the two studies have equal difficulty.
+
+## Limitations
+
+Each task accounts for two percentage points of full-suite Pass@1.
+Runtime depends on the host. Token counts depend on the provider,
+tokenizer and output budget.
+
+## License and citation
+
+Release approval, licensing and final attribution are pending. This
+package grants no redistribution permission. For internal review,
+identify the dataset as **Foresight Science @VERSION@** and record the
+checksum of the Parquet file.
+
+## Reporting a run
+
+Use the matching dataset and evaluator. Report the release identifier,
+prompt digests, time limits and execution environment. Only attribute a
+score to this protocol if the run used these prompts, budgets and
+feasibility checks.
+
+## Reference timing
+
+All 50 tasks use the same calibration. We ran the reference programs
+serially in three rounds, fs-01 through fs-50 in each round, on one
+Linux x86-64 AMD EPYC 7763 host with the same Docker image. Each fresh
+container had two vCPUs and 4 GiB of memory, CPython 3.11, NumPy 1.26.4
+and SciPy 1.14.1. Each retained run passed both studies. For each task
+we froze the median of the three A+B wall-time sums. Each study gets
+25 times this median.
+
+Before each container launch we sampled host load for at least 0.8 s.
+We waited for both conditions in the same sample. The share of non-idle
+CPU ticks in `/proc/stat` had to be below 10%, and Linux CPU pressure
+(`some total` increase in seconds divided by elapsed time) below 3%.
+We used the first eligible launch in each round. We recorded CPU pressure
+during the grading call, including container setup and cleanup, without
+filtering on it. The reference program's own threads contribute to pressure.
+All 150 runs in the three calibration rounds count toward the medians. The pre-launch
+check does not guarantee an idle host throughout execution.
+
+The matching source package contains the per-attempt measurements in
+`docs/calibration.csv` and the scoring rules in `docs/METRICS.md`.

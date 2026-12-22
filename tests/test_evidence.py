@@ -1,0 +1,291 @@
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from foresight_science.cli import parser, generation_options
+from foresight_science.dataset import REFS, sha
+from foresight_science.evaluator import run, save
+from foresight_science.providers import ENDPOINTS, encode_body, generate, request_digest, request_parts
+from tools.check_runs import check, check_concurrency, same_json
+
+
+class EvidenceTests(unittest.TestCase):
+    def test_blind_generation_request(self):
+        prompt = "Solve the supplied task."
+        messages = [{"role": "user", "content": prompt}]
+        bodies = {
+            "openai": dict(model="mock", messages=messages, max_completion_tokens=256),
+            "responses": dict(model="mock", input=messages, store=False, max_output_tokens=256),
+            "anthropic": dict(model="mock", messages=messages, max_tokens=256),
+            "gemini": dict(contents=[{"role": "user", "parts": [{"text": prompt}]}],
+                           generationConfig={"maxOutputTokens": 256}),
+        }
+        self.assertEqual(set(bodies), set(ENDPOINTS))
+        for provider, body in bodies.items():
+            prefix = ENDPOINTS[provider][0]
+            with (self.subTest(provider=provider), TemporaryDirectory() as tmp,
+                  patch.dict(os.environ, {prefix + "_API_KEY": "dummy"}, clear=True),
+                  patch("foresight_science.evaluator.archive", return_value="bundle") as archive,
+                  patch("foresight_science.evaluator.read_file", return_value=prompt.encode()) as read,
+                  patch("foresight_science.evaluator.image_id", return_value="image"),
+                  patch("foresight_science.evaluator.grade") as grade,
+                  patch("foresight_science.providers.build_opener") as opener,
+                  patch("sys.stderr")):
+                args = parser().parse_args(["evaluate", "--provider", provider, "--model", "mock",
+                                            "--max-tokens", "256", "--task", "fs-01",
+                                            "--out", str(Path(tmp) / "run")])
+                generation_options(args)
+                # Stop at the HTTP boundary and inspect the actual serialized request.
+                send = opener.return_value.open
+                send.side_effect = RuntimeError("offline capture")
+                with self.assertRaisesRegex(RuntimeError, "Incomplete run"):
+                    run(args)
+                archive.assert_called_once_with(args.data)
+                read.assert_called_once_with("bundle", "fs-01/instruction.md")
+                send.assert_called_once()
+                self.assertEqual(json.loads(send.call_args.args[0].data), body)
+                grade.assert_not_called()
+
+    def test_concurrency_boundaries(self):
+        check_concurrency([(2, 4), (1, 2), (3, 3)], 1)
+        check_concurrency([(1, 4), (1, 2), (2, 3)], 2)
+        with self.assertRaisesRegex(ValueError, "exceed workers"):
+            check_concurrency([(1, 4), (2, 4), (3, 4)], 2)
+
+    def test_score_types(self):
+        self.assertTrue(same_json({"q": 0.0, "n": [1]}, {"n": [1], "q": 0.0}))
+        for wrong in (True, 1.0, "1", None):
+            self.assertFalse(same_json([{"passed": 1}], [{"passed": wrong}]))
+
+    def test_large_program_is_one_failure(self):
+        from foresight_science.grader import grade
+        from foresight_science.metrics import score
+        from foresight_science.verifier import MAX_SOURCE_BYTES
+        code = b"x" * (MAX_SOURCE_BYTES + 1)
+        with patch("foresight_science.grader.docker") as docker:
+            row = grade(None, "fs-01", code, "image")
+            docker.assert_not_called()
+        self.assertEqual((row["outcome"], row["reason"], row["q"], row["eap"]),
+                         ("generation_failure", "source_limit_exceeded", 0., 0.))
+        with self.assertRaises(RuntimeError):
+            score(row["details"], REFS["fs-01"], task="fs-01", source_bytes=len(code)-1)
+
+    def test_size_limit_and_missing_usage_preserve_accuracy(self):
+        from foresight_science.verifier import MAX_SOURCE_BYTES
+        from contextlib import redirect_stderr
+        from io import StringIO
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "run"
+            args = parser().parse_args(["evaluate", "--model", "mock", "--out", str(folder)])
+            generation_options(args)
+            messages = [(b"x" * (MAX_SOURCE_BYTES + 1),
+                         dict(returned_model="mock", finish="stop", usage=usage))
+                        for usage in ({}, {"completion_tokens": 12})]
+            log = StringIO()
+            with (patch("foresight_science.evaluator.task_ids", return_value=["fs-01", "fs-02"]),
+                  patch("foresight_science.evaluator.archive"),
+                  patch("foresight_science.evaluator.read_file", return_value=b"task"),
+                  patch("foresight_science.evaluator.generate", side_effect=messages),
+                  patch("foresight_science.evaluator.image_id", return_value="image"),
+                  patch("foresight_science.grader.docker") as docker, redirect_stderr(log)):
+                report = run(args)
+                docker.assert_not_called()
+            self.assertTrue(report["complete"])
+            metrics = report["metrics"]
+            self.assertEqual(metrics["generation_failure_reasons"], {"source_limit_exceeded": 2})
+            self.assertEqual((metrics["tasks"], metrics["token_usage_tasks"]), (2, 1))
+            self.assertNotIn("output_tokens", metrics)
+            self.assertIn("1/2", log.getvalue())
+
+    def test_temperature_policy(self):
+        for provider, (prefix, _) in ENDPOINTS.items():
+            with patch.dict(os.environ, {prefix + "_API_KEY": "dummy"}, clear=True):
+                for temp in (0.0, None):
+                    _, _, body = request_parts(provider, "model", "abc", 123, temperature=temp)
+                    config = body.get("generationConfig", body)
+                    self.assertEqual("temperature" in config, temp is not None)
+                    self.assertEqual(config.get("temperature"), temp)
+                    self.assertNotIn("dummy", encode_body(body).decode())
+        for invalid in ("nan", "inf", "-1"):
+            args = parser().parse_args(["evaluate", "--model", "test", "--temperature", invalid])
+            with self.assertRaises(ValueError):
+                generation_options(args)
+
+    def test_model_identity_binds_gemini_request(self):
+        reply = {"modelVersion": "mock-v1", "candidates": [
+                {"content": {"parts": [{"text": "pass"}]}, "finishReason": "STOP"}]}
+        with (patch.dict(os.environ, {"GEMINI_API_KEY": "dummy"}, clear=True),
+              patch("foresight_science.providers.build_opener") as opener):
+            opener.return_value.open.return_value.__enter__.return_value.read.return_value = json.dumps(reply)
+            def submit(model, prompt="sample"):
+                return generate("gemini", model, prompt, 128, None, 5)[1]
+
+            first, other = submit("model-a"), submit("model-b")
+            self.assertEqual(first["request_body_sha256"], other["request_body_sha256"])
+            self.assertNotEqual(first["request_sha256"], other["request_sha256"])
+            self.assertNotEqual(first["request_sha256"], submit("model-a", "changed")["request_sha256"])
+            os.environ["GEMINI_API_KEY"] = "rotated"
+            self.assertEqual(first["request_sha256"], submit("model-a")["request_sha256"])
+            self.assertNotEqual(first["request_sha256"],
+                                request_digest("responses", "model-a", first["request_body_sha256"]))
+
+    def test_service_error_invalidates_run_before_grading(self):
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "result"
+            args = parser().parse_args(["evaluate", "--model", "test", "--task", "fs-01",
+                                        "--out", str(folder)])
+            generation_options(args)
+            reply = {"choices": [{"message": {"content": "partial"}, "finish_reason": "error",
+                                  "error": {"message": "internal server error"}}]}
+            with (patch.dict(os.environ, {"OPENAI_API_KEY": "dummy"}, clear=True),
+                  patch("foresight_science.evaluator.archive"),
+                  patch("foresight_science.evaluator.image_id", return_value="image"),
+                  patch("foresight_science.evaluator.read_file", return_value=b"sample"),
+                  patch("foresight_science.providers.build_opener") as opener,
+                  patch("foresight_science.evaluator.grade") as grade):
+                opener.return_value.open.return_value.__enter__.return_value.read.return_value = json.dumps(reply)
+                with self.assertRaisesRegex(RuntimeError, "Incomplete run"):
+                    run(args)
+                grade.assert_not_called()
+            summary = json.loads((folder / "summary.json").read_bytes())
+            self.assertFalse(summary["complete"])
+            self.assertEqual(summary["scored"], 0)
+            self.assertNotIn("metrics", summary)
+            self.assertFalse((folder / "fs-01/solve.py").exists())
+            error = json.loads((folder / "errors.jsonl").read_bytes())
+            self.assertEqual(error["stage"], "generation")
+            self.assertEqual(error["reason"], "Provider returned an API error")
+
+    def test_model_switch_prevents_grading_and_aggregation(self):
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "mixed"
+            args = parser().parse_args(["evaluate", "--model", "alias", "--out", str(folder)])
+            generation_options(args)
+            with (patch("foresight_science.evaluator.task_ids", return_value=["fs-01", "fs-02"]),
+                  patch("foresight_science.evaluator.archive"),
+                  patch("foresight_science.evaluator.image_id", return_value="image"),
+                  patch("foresight_science.evaluator.read_file", return_value=b"example"),
+                  patch("foresight_science.evaluator.generate", side_effect=[
+                      (b"pass", {"returned_model": "one"}), (b"pass", {"returned_model": "two"})]),
+                  patch("foresight_science.evaluator.grade") as grade,
+                  patch("sys.stderr")):
+                with self.assertRaisesRegex(RuntimeError, "varying returned model"):
+                    run(args)
+                grade.assert_not_called()
+            report = json.loads((folder / "summary.json").read_bytes())
+            self.assertIs(report["complete"], False)
+            self.assertNotIn("metrics", report)
+
+    def test_new_run_and_corruption(self):
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "test"
+            args = parser().parse_args(["evaluate", "--model", "test", "--temperature", "0",
+                                        "--out", str(folder)])
+            generation_options(args)
+            reply = {"choices": [{"message": {"content": ""}, "finish_reason": "length"}],
+                     "model": "mock-version", "usage": {"completion_tokens": 123}}
+            def grade(bundle, task, code, image, finish=None):
+                ref = REFS[task]
+                return dict(task=task, image=image, code_sha256=sha(code), t_ref_s=ref, limit_s=25*ref,
+                            outcome="generation_failure", reason="output_budget_exhausted",
+                            q=0.0, eap=0.0, wall_s=[],
+                            details=dict(status="submission is empty", task_id=task, reward=0, cases={},
+                                         cases_required=["A", "B"],
+                                         timeout_sec=25*ref, t_ref_s=ref))
+
+            with (patch.dict(os.environ, {"OPENAI_API_KEY": "dummy"}, clear=True),
+                  patch("foresight_science.evaluator.archive"),
+                  patch("foresight_science.evaluator.image_id", return_value="image"),
+                  patch("foresight_science.evaluator.read_file", return_value=b"sample"),
+                  patch("foresight_science.providers.build_opener") as opener,
+                  patch("foresight_science.evaluator.grade", side_effect=grade),
+                  patch("tools.check_runs.read_file", side_effect=lambda _, name:
+                        b'{"shapes":{"x":[1]}}' if name.endswith("spec.json") else b"sample"),
+                  patch("sys.stderr")):
+                opener.return_value.open.return_value.__enter__.return_value.read.return_value = json.dumps(reply)
+                run(args)
+                self.assertEqual(check([folder], None)["runs"][0]["metrics"]["tasks"], 50)
+                path = folder / "summary.json"
+                original = json.loads(path.read_bytes())
+                config_path = folder / "run.json"
+                config = json.loads(config_path.read_bytes())
+                for key in ("workers", "request_timeout"):
+                    for invalid in (0, -1, True, 1.5, "1", None):
+                        save(config_path, dict(config, **{key: invalid}))
+                        with self.assertRaisesRegex(ValueError, key):
+                            check([folder], None)
+                save(config_path, dict(config, workers=1))
+                records = {}
+                for task in sorted(REFS)[:2]:
+                    request_path = folder / task / "submission.json"
+                    records[request_path] = json.loads(request_path.read_bytes())
+                    save(request_path, dict(records[request_path], started_utc=config["started_utc"],
+                                            finished_utc=original["finished_utc"]))
+                with self.assertRaisesRegex(ValueError, "exceed workers"):
+                    check([folder], None)
+                for request_path, request in records.items():
+                    save(request_path, request)
+                save(config_path, config)
+                score_path = folder / sorted(REFS)[0] / "score.json"
+                saved_score = json.loads(score_path.read_bytes())
+                save(score_path, dict(saved_score, q=False))
+                with self.assertRaisesRegex(ValueError, "score mismatch"):
+                    check([folder], None)
+                save(score_path, saved_score)
+                for mutation in ({"complete": "false"}, {"complete": 1},
+                                 {"metrics": dict(original["metrics"], passed=False)},
+                                 {"rows": [dict(original["rows"][0], q=False), *original["rows"][1:]]},
+                                 {"over_budget_tasks": ["fs-01"]}):
+                    save(path, dict(original, **mutation))
+                    with self.assertRaises(ValueError):
+                        check([folder], None)
+                save(path, original)
+                detail_path = folder / sorted(REFS)[0] / "details.json"
+                detail = json.loads(detail_path.read_bytes())
+                for mutation, message in [({"task_id": "fs-02"}, "task ID mismatch"),
+                                          ({"suite_wall_s": 100}, "empty submission verdict"),
+                                          ({"cases_required": []}, "required studies"),
+                                          ({"reward": 1}, "empty submission verdict")]:
+                    save(detail_path, dict(detail, **mutation))
+                    with self.assertRaisesRegex(ValueError, message):
+                        check([folder], None)
+                save(detail_path, detail)
+                meta = folder / sorted(REFS)[0] / "submission.json"
+                record = json.loads(meta.read_bytes())
+                for mutation, reason in [
+                    ({"returned_model": "   "}, "model ID"),
+                    ({"returned_model": 123}, "model ID"),
+                    ({"started_utc": "2000-01-01T00:00:00Z"}, "request times"),
+                    ({"finished_utc": "2999-01-01T00:00:00Z"}, "request times"),
+                    ({"started_utc": "2020-01-01T00:00:00"}, "UTC"),
+                    ({"finish": "in_progress"}, "finish metadata"),
+                    ({"finish": "content_filter", "refusal": False}, "refusal metadata"),
+                    ({"refusal": "false"}, "refusal metadata"),
+                ]:
+                    save(meta, dict(record, **mutation))
+                    with self.assertRaisesRegex(ValueError, reason):
+                        check([folder], None)
+                save(meta, record)
+                request = opener.return_value.open.call_args.args[0]
+                self.assertEqual(record["request_body_sha256"], sha(request.data))
+                save(meta, dict(record, request_body_sha256="bad"))
+                with self.assertRaisesRegex(ValueError, "request drift"):
+                    check([folder], None)
+                for digest in ("bad", None):
+                    changed = dict(record, request_sha256=digest)
+                    if digest is None:
+                        changed.pop("request_sha256")
+                    save(meta, changed)
+                    with self.assertRaisesRegex(ValueError, "request identity mismatch"):
+                        check([folder], None)
+                save(meta, record)
+                second = Path(tmp) / "other"
+                second.mkdir()
+                cfg = json.loads((folder / "run.json").read_bytes())
+                for change in (dict(max_output_tokens=5), dict(temperature=None)):
+                    save(second / "run.json", dict(cfg, model="other", **change))
+                    with self.assertRaisesRegex(ValueError, "policy differs"):
+                        check([folder, second], None)

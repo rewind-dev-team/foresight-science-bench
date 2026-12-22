@@ -1,0 +1,37 @@
+name: Task correction
+description: Flag an ambiguity, unit mismatch or scoring inconsistency in a task.
+title: "[Task] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report is public. Omit secrets, private links, hidden arrays,
+        full submissions and reasoning traces. See SECURITY.md for sensitive reports.
+  - type: input
+    id: task
+    attributes:
+      label: "Task ID"
+      description: "Use the current task ID, for example fs-10."
+    validations:
+      required: true
+  - type: input
+    id: snapshot
+    attributes:
+      label: "Dataset version or prompt hash"
+      description: "Include the dataset revision if available."
+    validations:
+      required: true
+  - type: textarea
+    id: location
+    attributes:
+      label: "Affected passage or output field"
+      description: "Identify the equation, unit, array shape or tolerance."
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: "What should change?"
+      description: "Explain the scientific discrepancy and give a small independent example."
+    validations:
+      required: true

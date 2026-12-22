@@ -1,0 +1,5 @@
+provider = "openai"
+workers = 1
+max_tokens = 32000
+request_timeout = 1800
+# Supply the model with --model. Secrets belong in environment variables.

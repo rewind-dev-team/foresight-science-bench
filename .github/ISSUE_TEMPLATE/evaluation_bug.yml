@@ -1,0 +1,37 @@
+name: Evaluation bug
+description: Report an installation, download, execution or scoring problem.
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report is public. Omit secrets, private links, hidden arrays,
+        full submissions and reasoning traces. See SECURITY.md for sensitive reports.
+  - type: textarea
+    id: environment
+    attributes:
+      label: "Versions and environment"
+      description: "Give the CLI version or commit, dataset revision, operating system, Python and Docker versions."
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: "How can we reproduce it?"
+      description: "Include a minimal command with redacted paths and a task ID when relevant."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: "Expected behavior"
+      description: "What did you expect?"
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: "Actual behavior"
+      description: "Give the exit code and a short sanitized error message."
+    validations:
+      required: true

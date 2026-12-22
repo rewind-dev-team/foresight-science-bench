@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools==75.8.0", "wheel==0.45.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "foresight-science"
+version = "1.0.0"
+description = "One-shot scientific programming evaluation with isolated two-study grading"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+foresight = "foresight_science.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["foresight_science*"]
+
+[tool.setuptools.package-data]
+foresight_science = ["records/manifest.json", "records/reference_times.json", "records/tasks.csv"]

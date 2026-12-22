@@ -1,0 +1,106 @@
+name: Tests
+
+"on":
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      release_url:
+        description: "Optional public HTTPS directory containing the three release files and SHA256SUMS"
+        required: false
+        type: string
+      checksum_sha256:
+        description: "Trusted lowercase SHA-256 of SHA256SUMS, required for release checks"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    name: Python ${{ matrix.python }} / offline checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install numerical test dependencies
+        if: matrix.python == '3.11'
+        run: |
+          python -m pip install --only-binary=:all: --require-hashes -r docker/requirements.lock
+      - name: Test the checkout
+        run: |
+          python -m unittest discover -s tests -v
+          python -m foresight_science --help
+      - name: Build and install the wheel
+        run: |
+          python -m pip install --only-binary=:all: --require-hashes -r requirements.lock
+          python -m pip wheel --no-build-isolation --no-deps --no-index -w "$RUNNER_TEMP/wheels" .
+          python -m venv "$RUNNER_TEMP/installed"
+          "$RUNNER_TEMP/installed/bin/python" -m pip install --no-index --no-deps "$RUNNER_TEMP"/wheels/*.whl
+      - name: Check installed CLI and packaged metadata
+        working-directory: ${{ runner.temp }}
+        run: |
+          ./installed/bin/foresight --help
+          ./installed/bin/python -I "$GITHUB_WORKSPACE/tools/check_package.py"
+
+  release:
+    if: github.event_name == 'workflow_dispatch' && inputs.release_url != ''
+    needs: offline
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.11"
+      - name: Verify the release inventory and both archives
+        env:
+          RELEASE_URL: ${{ inputs.release_url }}
+          DIGEST: ${{ inputs.checksum_sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          version=$(python -m foresight_science --version)
+          mkdir "$RUNNER_TEMP/suite"
+          cd "$RUNNER_TEMP/suite"
+          fetch() {
+            curl --proto '=https' --proto-redir '=https' -fsSL --max-time 180 \
+              --output "$1" -- "${RELEASE_URL%/}/$1"
+          }
+          fetch SHA256SUMS
+          printf '%s  SHA256SUMS\n' "$DIGEST" | sha256sum --check -
+          src="Foresight-Science-$version-source.zip"
+          data="Foresight-Science-$version-huggingface.zip"
+          wheel="foresight_science-$version-py3-none-any.whl"
+          for file in "$src" "$data" "$wheel"; do fetch "$file"; done
+          sha256sum --strict --check SHA256SUMS
+          sha256sum "$src" "$data" "$wheel" | LC_ALL=C sort -k2 | diff - SHA256SUMS
+          python -m zipfile -e "$src" github
+          python -m zipfile -e "$data" huggingface
+          python -m pip install --no-index --no-deps "$wheel"
+          python -I github/tools/check_package.py
+          python -m pip install -r github/tools/hf/requirements.txt
+          cd github
+          python tools/hf/catalog.py verify --strict --output ../huggingface
+          python tools/release.py check --hf ../huggingface
+      - name: Exercise the installed CLI, Docker grading and isolation
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/suite/github"
+          version=$(foresight --version)
+          docker build --platform linux/amd64 -t "foresight-science:$version" docker
+          python -I tests/acceptance.py --source ../huggingface --docker

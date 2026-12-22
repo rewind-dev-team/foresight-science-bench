@@ -1,0 +1,107 @@
+"""Local checks for candidate paths, text and Git commits. Never print matched text."""
+from pathlib import Path, PurePosixPath
+import re
+import subprocess
+
+ROOT = Path(__file__).resolve().parents[1]
+RULES = {
+    "private key": r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----",
+    "provider credential": r"\b(?:sk-[\w-]{20,}|gh[pousr]_\w{30,}|github_pat_\w{40,}|hf_\w{28,}|AKIA[A-Z0-9]{16}|AIza[\w-]{30,})",
+    "assigned secret": r"""(?i)\b(?:\w*api[_-]?key|access_token|password|client_secret)["']?\s*[:=]\s*["']?[\w+./-]{16,}""",
+    "bearer credential": r"(?i)\bbearer\s+[\w+./=-]{18,}",
+    "URL credentials": r"(?i)https?://[^\s/]+:[^\s/]+@",
+    "local path": r"(?i)(?:[a-z]:[\\/](?:users|myfiles|documents)[\\/]|/(?:mnt|home|Users|root)/[\w.-]+/)",
+    "internal machine": r"(?i)\b(?:worker|dev|operator)\d{2}\b|(?<![\w.])(?!127\.0\.0\.1\b)\d{1,3}(?:\.\d{1,3}){3}(?![\w.])",
+    "email address": r"\b[\w.+-]+@(?![\w.-]*noreply\.github\.com\b|example\.(?:org|com)\b)[\w-]+(?:\.[\w-]+)+\b",
+}
+PATTERNS = {k: re.compile(v) for k, v in RULES.items()}
+
+
+def scan(name, data):
+    if b"\x00" in data:
+        raise ValueError(f"Unexpected binary file in text set: {name}")
+    text = data.decode("utf-8")
+    for label, pattern in PATTERNS.items():
+        match = pattern.search(text)
+        if match:
+            line = text.count("\n", 0, match.start()) + 1
+            raise ValueError(f"Review {label} at {name}, line {line} (value hidden)")
+
+
+def safe_path(name):
+    path = PurePosixPath(name)
+    if (not name or path.is_absolute() or path.as_posix() != name or {"..", "."} & set(path.parts)
+            or ":" in name or "\\" in name or path.name in ("solve.py", "instruction.md")
+            or any(p.lower() in {".git", ".local", ".venv", "data", "build", "dist", "runs",
+                                  "jobs", "__pycache__", "solution", "secrets"} for p in path.parts)
+            or (path.name.startswith(".env") and name != ".env.example")
+            or path.suffix.lower() in {".zip", ".whl", ".npz", ".npy", ".jsonl", ".parquet",
+                                      ".key", ".pem", ".pfx", ".log", ".pyc"}):
+        raise ValueError(f"Forbidden source path: {name}")
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], cwd=ROOT)
+
+
+def audit_git(expected):
+    if not (ROOT / ".git").exists():
+        print("No Git metadata. Skipping the Git object scan.")
+        return
+    paths = set(git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
+                .decode().rstrip("\0").split("\0"))
+    if paths != expected:
+        raise ValueError(f"Review source inventory. Unexpected: {sorted(paths - expected)}. "
+                         f"Missing: {sorted(expected - paths)}")
+    commits = git("rev-list", "--all", "--reflog").decode().splitlines()
+    seen = set()
+    for entry in git("ls-files", "--stage", "-z").split(b"\0"):
+        if not entry:
+            continue
+        meta, raw = entry.split(b"\t", 1)
+        mode, oid, stage = meta.decode().split()
+        if stage != "0" or mode not in ("100644", "100755"):
+            raise ValueError("Review index conflicts or indirect files")
+        scan("index/" + raw.decode(), git("cat-file", "blob", oid))
+        seen.add(oid)
+    for commit in commits:
+        scan("commit " + commit[:10], git("cat-file", "commit", commit))
+        for entry in git("ls-tree", "-rz", commit).split(b"\0"):
+            if not entry:
+                continue
+            meta, raw = entry.split(b"\t", 1)
+            mode, kind, oid = meta.decode().split()
+            name = raw.decode()
+            safe_path(name)
+            if kind != "blob" or mode not in ("100644", "100755"):
+                raise ValueError(f"Unexpected Git entry at {commit[:10]} / {name}")
+            if oid not in seen:
+                scan(commit[:10] + "/" + name, git("cat-file", "blob", oid))
+                seen.add(oid)
+    print(f"Scanned {len(commits)} reachable or reflog commits and {len(seen)} distinct Git blobs.")
+
+
+def inventory():
+    names = (ROOT / "tools/release-files.txt").read_text(encoding="utf-8").splitlines()
+    if names != sorted(set(names)) or "tools/release-files.txt" not in names:
+        raise ValueError("Expected a sorted, unique source inventory including itself")
+    files = {}
+    for name in names:
+        safe_path(name)
+        path = ROOT / name
+        if path.is_symlink() or path.resolve() != path or not path.is_file():
+            raise ValueError(f"Missing file or indirect path: {name}")
+        data = path.read_bytes()
+        scan(name, data)
+        files[name] = data
+    audit_git(set(names))
+    for name, data in files.items():
+        if name.endswith(".md"):
+            for link in re.findall(r"\]\(([^)]+)\)", data.decode()):
+                target = link.partition("#")[0]
+                if target and "://" not in target and not target.startswith("mailto:"):
+                    rel = (ROOT / name).parent.joinpath(target).resolve().relative_to(ROOT)
+                    if rel.as_posix() not in files and not any(rel in Path(f).parents for f in files):
+                        raise ValueError(f"Missing release link in {name}: {target}")
+    print(f"Reviewed {len(files)} source files and local Markdown links.")
+    return files

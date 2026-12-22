@@ -1,0 +1,4 @@
+# Only used by maintainers to build and verify the dataset catalog.
+numpy>=1.26,<3
+pyarrow==26.0.1
+PyYAML==6.0.4

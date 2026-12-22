@@ -1,0 +1,38 @@
+"""Release checks use synthetic fixtures and never require a data archive."""
+import unittest
+from tools.release_audit import safe_path, scan
+
+
+class AuditTests(unittest.TestCase):
+    def test_release_workflow(self):
+        from pathlib import Path
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest("Install the catalog dependencies to validate workflow YAML")
+        path = Path(__file__).resolve().parents[1] / ".github/workflows/tests.yml"
+        workflow = yaml.safe_load(path.read_bytes())
+        self.assertEqual(workflow["jobs"]["release"]["needs"], "offline")
+        self.assertEqual(set(workflow["on"]["workflow_dispatch"]["inputs"]),
+                         {"release_url", "checksum_sha256"})
+
+    def test_private_files(self):
+        safe_path(".env.example")
+        for path in ("../outside", "/abs", ".local/bundles/file", "docs/.env",
+                     "data/notes.md", "some/file.zip", "tools/solve.py", "secret.pem"):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                safe_path(path)
+
+    def test_fail_without_echoing_a_credential(self):
+        token = b"sk-" + b"x" * 30
+        with self.assertRaises(ValueError) as ctx:
+            scan("sample", b"first\n" + token)
+        self.assertNotIn(token.decode(), str(ctx.exception))
+        self.assertIn("line 2", str(ctx.exception))
+
+    def test_machine_and_personal_information(self):
+        for data in (b"/mnt/" + b"internal/dir", b"private@" + b"domain.test",
+                     b"10." + b"20.30.40", b"api_key=" + b"z" * 32, b"data\x00"):
+            with self.assertRaises(ValueError):
+                scan("sample", data)
+        scan("example", b"http://127.0.0.1:7777")

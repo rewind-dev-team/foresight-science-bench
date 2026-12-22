@@ -1,0 +1,7 @@
+cff-version: 1.2.0
+message: "Please identify the Foresight Science release and dataset checksum used in your evaluation."
+title: "Foresight Science"
+type: software
+version: "1.0.0"
+authors:
+  - name: "Foresight Science"

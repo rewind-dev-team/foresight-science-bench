@@ -1,0 +1,30 @@
+name: Feature request
+description: Suggest an improvement to the evaluator, dataset or documentation.
+title: "[Feature] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report is public. Omit secrets, private links, hidden arrays,
+        full submissions and reasoning traces. See SECURITY.md for sensitive reports.
+  - type: textarea
+    id: problem
+    attributes:
+      label: "Use case"
+      description: "What are you trying to do?"
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: "Proposed behavior"
+      description: "Give an example workflow and how to tell that it works."
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: "Compatibility"
+      description: "Could this affect published scores, existing commands or runtime requirements?"
+    validations:
+      required: false
