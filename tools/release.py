@@ -12,7 +12,8 @@ import tempfile
 import tomllib
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
-from release_audit import FIGURES, ROOT, inventory, scan
+from hf.inventory import files as catalog_files
+from release_audit import ROOT, inventory, scan
 
 
 def require(condition, message):
@@ -54,13 +55,17 @@ def check_pair(code, files, args):
     if args.action == "build" or args.source != args.hf:
         require((args.source / "SHA256SUMS").read_text(encoding="utf-8") ==
                 "".join(f"{digests[k]}  {k}\n" for k in sorted(digests)), "Source digest list mismatch")
+    checksums = (args.hf / "SHA256SUMS").read_bytes()
     run(code, "tools/hf/catalog.py", "verify", "--source", args.source, "--output", args.hf,
         *(["--strict"] if args.action == "build" else []), python=args.hf_python)
-    for name in ("README.md", "prompts.jsonl", "metadata/tasks.json", "eval.yaml",
-                 "metadata/reference_times.json", "SHA256SUMS"):
-        scan("catalog/" + name, (args.hf / name).read_bytes())
+    require(checksums == (args.hf / "SHA256SUMS").read_bytes(), "Dataset changed during verification")
+    for line in checksums.decode().splitlines():
+        _, name = line.split("  ", 1)
+        if name.endswith((".md", ".html", ".jsonl", ".json", ".yaml")):
+            scan("catalog/" + name, (args.hf / name).read_bytes())
+    scan("catalog/SHA256SUMS", checksums)
     run(code, "-m", "unittest", "discover", "-s", "tests")
-    return version
+    return version, checksums
 
 
 def verify_wheel(wheel, files):
@@ -80,7 +85,25 @@ def verify_wheel(wheel, files):
                 scan(name, data)
 
 
-def build(tmp, code, files, version, args):
+def package_catalog(folder, checksums, dataset, extracted):
+    """Package only the files covered by the verified catalog manifest."""
+    expected = {}
+    for line in checksums.decode().splitlines():
+        digest, name = line.split("  ", 1)
+        expected[name] = digest
+    expected["SHA256SUMS"] = sha(checksums)
+    require(catalog_files(folder) == expected.keys(), "Dataset inventory changed after verification")
+    with ZipFile(dataset, "w") as z:
+        for name in sorted(expected):
+            data = (folder / name).read_bytes()
+            require(sha(data) == expected[name], f"Dataset file changed after verification: {name}")
+            z.writestr(ZipInfo(name), data, compress_type=ZIP_DEFLATED)
+    with ZipFile(dataset) as z:
+        require(z.namelist() == sorted(expected) and z.testzip() is None, "Invalid dataset ZIP")
+        z.extractall(extracted)
+
+
+def build(tmp, code, files, version, checksums, args):
     dest = tmp / "candidate"
     dist = dest / "dist"
     dist.mkdir(parents=True)
@@ -105,16 +128,7 @@ def build(tmp, code, files, version, args):
         python=python)
     # Check a new user's install using only the dataset files shipped in the ZIP.
     dataset = dist / f"Foresight-Science-{version}-huggingface.zip"
-    names = {"README.md", "prompts.jsonl", "eval.yaml", "metadata/tasks.json",
-             "metadata/reference_times.json", "task_cards.parquet", "SHA256SUMS",
-             f"foresight-science-{version}-evaluation.zip"}
-    names.update(name for name in FIGURES if (args.hf / name).is_file())
-    with ZipFile(dataset, "w") as z:
-        for name in sorted(names):
-            z.writestr(ZipInfo(name), (args.hf / name).read_bytes(), compress_type=ZIP_DEFLATED)
-    with ZipFile(dataset) as z:
-        require(z.namelist() == sorted(names) and z.testzip() is None, "Invalid dataset ZIP")
-        z.extractall(tmp / "huggingface")
+    package_catalog(args.hf, checksums, dataset, tmp / "huggingface")
     # Exercise the installed CLI from the dataset directory as in the dataset card.
     run(tmp / "huggingface", "-I", "-m", "foresight_science", "verify", "--data", ".", python=python)
     run(tmp, "-I", code / "tests/acceptance.py", "--source", tmp / "huggingface", python=python)
@@ -146,7 +160,7 @@ def main():
             p.error("Keep builds outside the checkout and data directories")
     elif args.output:
         p.error("Only build accepts --output")
-    files = inventory()
+    files = inventory(public_check=args.action == "check")
     with tempfile.TemporaryDirectory() as folder:
         tmp = Path(folder)
         code = tmp / "source"
@@ -154,9 +168,9 @@ def main():
             path = code / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
-        version = check_pair(code, files, args)
+        version, checksums = check_pair(code, files, args)
         if args.action == "build":
-            build(tmp, code, files, version, args)
+            build(tmp, code, files, version, checksums, args)
 
 
 if __name__ == "__main__":

@@ -12,24 +12,69 @@ tags:
 - numerical-methods
 configs:
 - config_name: default
+  default: true
+  data_files:
+  - split: test
+    path: task_index.parquet
+- config_name: full
   data_files:
   - split: test
     path: task_cards.parquet
 ---
 
+![Rewind Science — Foresight Science Bench. The wave is based on a vibration scan from task fs-03.](./assets/foresight-science-cover.webp)
+
 # Foresight-Science-Bench (FSB)
 
-[GitHub](https://github.com/rewind-dev-team/foresight-science-bench) · [Research blog](https://rewind-science.com/blog)
+[GitHub](https://github.com/rewind-dev-team/foresight-science-bench) · [Research blog](https://rewind-science.com/blog) · [All 50 tasks](#all-50-tasks-by-domain) · [Load the dataset](#load-the-dataset)
 
 Foresight-Science-Bench (FSB) measures one-shot scientific modeling. Given a task prompt, a model writes one Python program to predict numerical results for two independent studies. The evaluator runs the same program on each study’s inputs. A task passes when both runs meet the accuracy, runtime and feasibility requirements.
 
-The benchmark contains **50 tasks across 7 scientific domains and 31 subdomains**. The 100 studies contain 7,884,970 input values and 97,400 target values. Release @VERSION@ provides one row per task in the default `test` split.
+**The evaluation archive includes test inputs and reference targets for reproducibility.** During blind evaluation, the model receives only the task prompt. The grader runs the submitted program on A and B after the model has returned its answer.
 
-![Coverage of 50 tasks across seven domains and the two-study evaluation protocol.](./assets/benchmark-overview.png)
+## Task index
+
+**test · 50 rows** · 7 domains · 31 subdomains · [Download searchable viewer](https://huggingface.co/datasets/RewindScience/Foresight-Science/resolve/main/task-viewer.html?download=true)
+
+The preview shows one task per domain. Each file opens the full English prompt. The downloaded HTML file supports offline search, sorting and filtering across all 50 tasks.
+
+| task_id | title | summary | category | subdomain | task_path |
+|---|---|---|---|---|---|
+| [fs-01](./tasks/fs-01.md) | Capillary electrophoresis | Estimate four analyte amounts and toxicity from overlapping signals. | Analytical Chemistry & Separations | Analytical Chemistry & Separation Science | [tasks/fs-01.md](./tasks/fs-01.md) |
+| [fs-04](./tasks/fs-04.md) | Lithium-ion cell dynamics | Forecast voltage, core temperature and particle concentration. | Dynamical Systems & Kinetics | Electrochemistry and Transport | [tasks/fs-04.md](./tasks/fs-04.md) |
+| [fs-15](./tasks/fs-15.md) | Glacier acceleration | Predict ice velocity, flux and thickness under five warming scenarios. | Earth & Environmental Sciences | Cryosphere & Continuum Mechanics | [tasks/fs-15.md](./tasks/fs-15.md) |
+| [fs-49](./tasks/fs-49.md) | Optical trapping | Estimate work and final potential energy in a reversing flow. | Fluid Mechanics & Transport | Statistical Physics & Ionic Transport | [tasks/fs-49.md](./tasks/fs-49.md) |
+| [fs-10](./tasks/fs-10.md) | Wafer deflection | Predict pin contact, lift-off and reaction forces under vacuum loads. | Solid Mechanics & Materials | Thermomechanics & Optical Metrology | [tasks/fs-10.md](./tasks/fs-10.md) |
+| [fs-19](./tasks/fs-19.md) | Latent heat storage | Predict heat delivery, jacket losses and the final thermal state. | Thermodynamics & Heat Transfer | Thermodynamics & Latent Heat Transfer | [tasks/fs-19.md](./tasks/fs-19.md) |
+| [fs-03](./tasks/fs-03.md) | Metamaterial plate | Predict displacement, transmission and mobility from vibration scans. | Waves, Optics & Spectral Theory | Elasticity and Metamaterials | [tasks/fs-03.md](./tasks/fs-03.md) |
+
+### All 50 tasks by domain
+
+@TASK_TABLES@
+
+## Load the dataset
+
+The `default` view contains the six browsing fields above. The `full` view includes the original prompt, output count and execution budget for each task. Both views use the same 50 task IDs in the same order.
+
+```python
+from datasets import load_dataset
+
+repo = "RewindScience/Foresight-Science"
+index = load_dataset(repo, split="test")
+tasks = load_dataset(repo, "full", split="test")
+wafer = next(row for row in tasks if row["task_id"] == "fs-10")
+print(wafer["prompt"])
+```
+
+For a local copy, `load_dataset("parquet", data_files={"test": "task_cards.parquet"}, split="test")` loads the complete rows.
 
 ## Task structure
 
-The `prompt` field contains the exact English instruction for generation. Each row also identifies the domain, the requested outputs and the time budget. The separate evaluation archive contains the inputs for Studies A and B, reference target arrays and grading specifications. Only the prompt is sent to the model. The evaluation archive contains everything needed to grade a submission.
+Release @VERSION@ contains 100 studies with 7,884,970 input values and 97,400 target values. The evaluator applies the time limit separately to each study.
+
+In [fs-10](./tasks/fs-10.md), a wafer rests on 24 compliant pins under four vacuum zones. The program predicts the number of pins in contact, peak lift-off and the reaction force in each quadrant.
+
+![Coverage of 50 tasks across seven domains and the two-study evaluation protocol.](./assets/benchmark-overview.png)
 
 ## Results
 
@@ -43,31 +88,6 @@ GPT-6.2 Astra passed 24 of 50 tasks with an average of 6,307 output tokens per t
 
 ![Mean output tokens per task and Pass@1 for 16 models, sorted by mean output length.](./assets/output-tokens.png)
 
-## Example task
-
-For example, in `fs-10` a wafer rests on compliant pins. Four vacuum
-zones can pull the wafer down. The program predicts contact counts, peak
-lift-off and the reaction force in each quadrant.
-
-The default **test** split has one row per task. From the root of a local
-copy, install `datasets` and run the following example.
-
-```python
-from datasets import load_dataset
-
-tasks = load_dataset("parquet", data_files={"test": "task_cards.parquet"}, split="test")
-wafer = next(row for row in tasks if row["task_id"] == "fs-10")
-print(wafer["summary"])
-print(wafer["prompt"])
-```
-
-Use the exact `prompt` string for a benchmark run. The summary, category
-and timing metadata are for browsing and evaluation. Do not append them
-to the model input. The prompt mentions a time limit without giving its
-numeric value. The grader enforces the per-study limit in the catalog.
-A source file over 1 MiB after fence removal fails that task without
-execution. The remaining tasks are scored normally.
-
 ## Coverage
 
 @COVERAGE@
@@ -79,6 +99,8 @@ The original discipline labels remain available in `subdomain`. Categories
 have no effect on model inputs or scoring. Each task carries the same weight.
 
 ## Fields
+
+The default index maps `category` to the full row’s `domain`. Its `task_path` points to a UTF-8 copy of the prompt. The table below describes `task_cards.parquet` in the `full` view.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -97,22 +119,30 @@ have no effect on model inputs or scoring. Each task carries the same weight.
 
 | File | Purpose |
 |---|---|
-| [task_cards.parquet](task_cards.parquet) | Default preview and complete task rows |
+| [task_index.parquet](task_index.parquet) | Six-column task index for the default view |
+| [task-viewer.html](https://huggingface.co/datasets/RewindScience/Foresight-Science/resolve/main/task-viewer.html?download=true) | Offline task viewer with all 50 prompts |
+| [tasks/](https://huggingface.co/datasets/RewindScience/Foresight-Science/tree/main/tasks) | One English prompt per task, identical to the instruction in the evaluation ZIP |
+| [task_cards.parquet](task_cards.parquet) | Complete task rows for the full view |
 | [prompts.jsonl](prompts.jsonl) | Minimal task ID, prompt and digest export |
 | [metadata/tasks.json](metadata/tasks.json) | Task metadata without prompt text |
 | [metadata/reference_times.json](metadata/reference_times.json) | Frozen reference seconds by task ID |
 | [eval.yaml](eval.yaml) | Machine-readable description of this evaluation protocol |
 | [@EVALUATION_ZIP@](@EVALUATION_ZIP@) | A/B inputs, numerical targets and grading specifications |
 | `assets/*.png` | Benchmark coverage, model scores and output-token figures |
-| [SHA256SUMS](SHA256SUMS) | Checksums of every other dataset file |
+| [SHA256SUMS](https://huggingface.co/datasets/RewindScience/Foresight-Science/blob/main/SHA256SUMS) | Checksums of every other dataset file |
 
 ## Evaluation
 
-Give the instruction to a model once, with no tools or execution feedback.
+For each task, send the exact `prompt` from the full row once, with no tools or execution feedback.
+The CLI requests up to 150,000 output tokens per task by default. Set `--max-tokens` to match the provider’s supported limit.
 Freeze the returned program and run it separately on A and B as
 `python solve.py INPUT.npz OUTPUT.npz`. The evaluator uses a network-disabled
 Linux container with two CPUs and 4 GiB RAM. Each study has 25 times the
 combined reference runtime, including imports and I/O.
+
+The prompt mentions the time limit without revealing its numeric value.
+A source file over 1 MiB after fence removal fails that task without
+execution. The remaining tasks are scored normally.
 
 Each output must have the required shape and finite values. Every element
 must satisfy its component's absolute and relative tolerances. The feasibility
@@ -139,7 +169,8 @@ For the complete catalog, install the matching code repository's
 `tools/hf/requirements.txt` dependencies. In the code repository run
 `python tools/hf/catalog.py verify --output ../huggingface`, substituting
 the path to this dataset directory if needed. This checks prompts, Parquet,
-metadata, scoring specifications, target separation and checksums.
+metadata, the individual task files, the offline viewer, figures, scoring
+specifications, target separation and checksums.
 Verification allows Git metadata and matching Hugging Face download
 metadata and locks. Add `--strict` when checking a clean release directory.
 
@@ -205,12 +236,6 @@ The A and B targets use closed tolerance intervals. As a release
 check, at least one required entry per task must have disjoint intervals
 between studies. This rules out one fixed numerical output passing both
 studies. It does not establish that the two studies have equal difficulty.
-
-## Limitations
-
-Each task accounts for two percentage points of full-suite Pass@1.
-Runtime depends on the host. Token counts depend on the provider,
-tokenizer and output budget.
 
 ## License and citation
 

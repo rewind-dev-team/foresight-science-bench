@@ -48,3 +48,13 @@ class AuditTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 scan("sample", data)
         scan("example", b"http://127.0.0.1:7777")
+
+    def test_git_identity_review_only_applies_to_commit_headers(self):
+        warnings = set()
+        identity = b"author User <user@" + b"domain.test> 123 +0000"
+        scan("commit abc", identity + b"\n\nTitle", identity_warnings=warnings)
+        self.assertEqual(warnings, {"commit abc"})
+        with self.assertRaisesRegex(ValueError, "email address"):
+            scan("commit abc", identity + b"\n\nTitle")
+        with self.assertRaisesRegex(ValueError, "email address"):
+            scan("commit abc", b"tree abc\n\n" + identity, identity_warnings=warnings)

@@ -19,8 +19,15 @@ python -m pip install --no-build-isolation -e .
 foresight --help
 ```
 
-For the public self-check, place the extracted dataset at `../huggingface`.
-Only the second command below requires Docker and is needed for grading.
+To download the complete dataset with the Hugging Face CLI, run the following
+command from the repository root. Skip this step if the full dataset is
+already in `../huggingface`.
+
+```sh
+hf download RewindScience/Foresight-Science --repo-type dataset --local-dir ../huggingface
+```
+
+Run the public self-check, then build the Docker image for grading.
 
 ```sh
 python tests/acceptance.py --source ../huggingface
@@ -58,8 +65,9 @@ reports its actual pass rate even if every submission fails.
 - `foresight verify` checks the cached evaluation ZIP and its members.
   Add `--data ../huggingface` to check that archive directly in the extracted dataset.
   It does not validate the neighboring JSONL, metadata or Parquet files.
-- To verify the whole dataset, run the following from the source root
-  with the dataset in the sibling directory. This checks the required
+- To verify the whole dataset, use the complete download above, including
+  the index, viewer, figures and individual prompts. Run the following
+  from the source root. This checks the required
   files against the source catalog and scoring rules. Known Git and Hub
   download metadata are allowed. Add `--strict` to reject download extras
   when checking a clean distribution directory.

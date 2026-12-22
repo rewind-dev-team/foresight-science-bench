@@ -11,6 +11,7 @@ import tempfile
 from threading import Thread
 from unittest.mock import patch
 
+from foresight_science.cli import DEFAULT_MAX_TOKENS
 from foresight_science.dataset import MANIFEST, archive, read_file
 from foresight_science.grader import IMAGE
 from foresight_science.metrics import score
@@ -82,7 +83,7 @@ def run(directory, image, full, docker=False):
                     obj = {"choices": [{"message": {"content": "partial"}, "finish_reason": "error"}]}
                 elif raw["model"] == "budget":
                     obj = {"choices": [{"message": {"content": None}, "finish_reason": "length"}],
-                           "usage": {"completion_tokens": 32000}}
+                           "usage": {"completion_tokens": raw["max_completion_tokens"]}}
                 else:
                     obj = {"choices": [{"message": {"content": answer}, "finish_reason": "stop"}]}
             elif self.path == "/responses":
@@ -137,13 +138,13 @@ def run(directory, image, full, docker=False):
             # Exercise the real HTTP clients against only this local mock server.
             with patch.dict(os.environ, env, clear=True):
                 for provider in providers:
-                    program, meta = generate(provider, "mock", prompt, 32000, None, 10)
+                    program, meta = generate(provider, "mock", prompt, DEFAULT_MAX_TOKENS, None, 10)
                     check(program == answer.encode(), f"{provider} response")
                     check(meta["request_sha256"] == request_digest(
                         provider, "mock", meta["request_body_sha256"]), "Request identity")
                     if provider == "gemini":
                         check(output_count(provider, meta["usage"]) == 51, "Gemini usage")
-                program, meta = generate("openai", "budget", prompt, 32000, None, 10)
+                program, meta = generate("openai", "budget", prompt, DEFAULT_MAX_TOKENS, None, 10)
                 check(not program, "Expected an empty response")
                 result = score({"status": "submission is empty", "cases": {}, "reward": 0},
                                1, finish=meta["finish"])
@@ -152,7 +153,7 @@ def run(directory, image, full, docker=False):
                                             ("openai", "service-error", "API error"),
                                             ("responses", "nested-error", "API error")):
                     try:
-                        generate(route, model, prompt, 32000, None, 10)
+                        generate(route, model, prompt, DEFAULT_MAX_TOKENS, None, 10)
                     except RuntimeError as exc:
                         check(error in str(exc), "Unexpected service error")
                     else:
@@ -177,8 +178,8 @@ def run(directory, image, full, docker=False):
         check(metrics["generation_failure_reasons"] == {"output_budget_exhausted": 1}, metrics)
         check(metrics["pass_at_1"] == metrics["mean_q"] == metrics["eap"] == 0, metrics)
         record = json.loads((Path(tmp) / "budget" / task_id / "submission.json").read_bytes())
-        check(record["usage"]["completion_tokens"] == 32000, record)
-        check(metrics["wasted_tokens"] == 32000 and metrics["wasted_out_share"] == 1, metrics)
+        check(record["usage"]["completion_tokens"] == DEFAULT_MAX_TOKENS, record)
+        check(metrics["wasted_tokens"] == DEFAULT_MAX_TOKENS and metrics["wasted_out_share"] == 1, metrics)
         check(metrics["tokens_per_solved"] is None, metrics)
         print("PASS empty budget-limited response counted as generation failure", flush=True)
         for route, model in (("openai", "failure"), ("openai", "service-error"),

@@ -3,6 +3,7 @@ import argparse
 from collections import Counter
 import csv
 import hashlib
+from html import escape
 import io
 import json
 from pathlib import Path
@@ -34,15 +35,31 @@ SCHEMA = pa.schema([
     ("n_components", pa.int32()), ("reference_time", pa.float64()),
     ("time_limit", pa.float64()), ("prompt_sha256", pa.string()),
 ])
+INDEX_SCHEMA = pa.schema([(field, pa.string()) for field in
+                          ("task_id", "title", "summary", "category", "subdomain", "task_path")])
 EVALUATION_ZIP = MANIFEST["bundles"]["evaluation"]["filename"]
 FIGURES = json.loads((HERE / "figures.json").read_bytes())
 ORIGINAL_FILES = {EVALUATION_ZIP, "README.md", "task_cards.parquet", "prompts.jsonl", "metadata/tasks.json",
          "metadata/reference_times.json", "eval.yaml", "SHA256SUMS"}
-FILES = ORIGINAL_FILES | FIGURES.keys()
-# The first 1.0.0 distribution has the same tasks and predates the illustrated card.
-ORIGINAL_CARD_SHA256 = "ada999de9b0d3025693dfb9c2e0915058f99fa548e063eac680815b4c6e866b2"
-# The illustrated 1.0.0 catalog predates the license declaration.
-PRE_LICENSE_CARD_SHA256 = "68d9f1ffe9f4efc89a10da6285624db60f97fee2117331d288e9de19c513772d"
+ILLUSTRATED_FILES = ORIGINAL_FILES | {name for name in FIGURES if name.endswith(".png")}
+INDEX_FILES = ILLUSTRATED_FILES | {"task_index.parquet"} | {f"tasks/{task}.md" for task in REFS}
+FILES = INDEX_FILES | FIGURES.keys() | {"task-viewer.html"}
+
+# Pin each earlier card to its exact layout. A missing file must never select a smaller layout.
+PREVIOUS_CARDS = {
+    "ada999de9b0d3025693dfb9c2e0915058f99fa548e063eac680815b4c6e866b2": ORIGINAL_FILES,
+    "7af28a73a4fdee5c2555aac094ac58d1728dedac25fe35c32631694274e9e64f": ILLUSTRATED_FILES,
+    "68d9f1ffe9f4efc89a10da6285624db60f97fee2117331d288e9de19c513772d": ILLUSTRATED_FILES,
+    "1f8f06f7570edae7565b1d0915cb07b8b87b39c1951c61ef6d70d2faf615efcc": ILLUSTRATED_FILES,
+    "bb23690f2bae2e4f9aa1ab5343c901c484c163e25d06143e880591704af8bc25": INDEX_FILES,
+    "87467b45375a16ec2c730eec381ab2c3c2f104486e24eb193aa37011bf94bc19": FILES,
+    "ff928cc1386769deb9e05cc97eb1bee5915110da9d02d8145443f3f8f476cd22": FILES,
+    "8115976d725e4dd78ed330bcd29daf44bb0829f75b0dea0c96eeff042f08402e": FILES,
+}
+ORIGINAL_OVERVIEW_CARDS = {
+    "7af28a73a4fdee5c2555aac094ac58d1728dedac25fe35c32631694274e9e64f",
+    "bb23690f2bae2e4f9aa1ab5343c901c484c163e25d06143e880591704af8bc25",
+}
 
 
 def require(test, reason):
@@ -195,6 +212,34 @@ def protocol():
     }
 
 
+def index_rows(rows):
+    return [dict(task_id=row["task_id"], title=row["title"], summary=row["summary"],
+                 category=row["domain"], subdomain=row["subdomain"],
+                 task_path=f"tasks/{row['task_id']}.md") for row in rows]
+
+
+def viewer(rows):
+    template = (HERE / "task-viewer.html.in").read_text(encoding="utf-8")
+    require(template.count("@TASKS_JSON@") == 1, "Missing or duplicate viewer data block")
+    data = json.dumps(rows, ensure_ascii=False, separators=(",", ":")).replace("<", r"\u003c")
+    return template.replace("@TASKS_JSON@", data)
+
+
+def task_tables(rows):
+    groups = {}
+    for row in index_rows(rows):
+        groups.setdefault(row["category"], []).append(row)
+    tables = []
+    for domain, group in sorted(groups.items()):
+        lines = ["<details>", f"<summary>{escape(domain)} · {len(group)} tasks</summary>", "",
+                 "| task_id | summary | subdomain |", "| --- | --- | --- |"]
+        for row in group:
+            lines.append(f"| [{row['task_id']}](./{row['task_path']}) | "
+                         f"{row['summary']} | {row['subdomain']} |")
+        tables.append("\n".join(lines + ["", "</details>"]))
+    return "\n\n".join(tables)
+
+
 def description(rows):
     counts = Counter(r["domain"] for r in rows)
     table = ["| Primary domain | Tasks | Share |", "|---|---:|---:|"]
@@ -203,6 +248,7 @@ def description(rows):
     table.append(f"| **Total** | **{len(rows)}** | **100%** |")
     template = (HERE / "dataset_card.md.in").read_text(encoding="utf-8")
     return (template.replace("@VERSION@", __version__).replace("@COVERAGE@", "\n".join(table))
+            .replace("@TASK_TABLES@", task_tables(rows))
             .replace("@EVALUATION_ZIP@", EVALUATION_ZIP))
 
 
@@ -221,10 +267,16 @@ def write(folder, name, text):
 def generate(folder, source, rows):
     (folder / "metadata").mkdir()
     (folder / "assets").mkdir()
+    (folder / "tasks").mkdir()
     for name in FIGURES:
         shutil.copyfile(ROOT / name, folder / name)
     pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), folder / "task_cards.parquet",
                    compression="zstd", use_dictionary=["domain", "subdomain"])
+    pq.write_table(pa.Table.from_pylist(index_rows(rows), schema=INDEX_SCHEMA), folder / "task_index.parquet",
+                   compression="zstd", use_dictionary=["category", "subdomain"])
+    for row in rows:
+        write(folder, f"tasks/{row['task_id']}.md", row["prompt"])
+    write(folder, "task-viewer.html", viewer(rows))
     shutil.copyfile(source / "prompts.jsonl", folder / "prompts.jsonl")
     shutil.copyfile(source / EVALUATION_ZIP, folder / EVALUATION_ZIP)
     shutil.copyfile(RECORDS / "reference_times.json", folder / "metadata/reference_times.json")
@@ -235,12 +287,14 @@ def generate(folder, source, rows):
 
 
 def check_inventory(folder, *, strict):
-    actual = files(folder, download=None if strict else FILES)
-    if actual == ORIGINAL_FILES and digest(folder / "README.md") == ORIGINAL_CARD_SHA256:
-        return ORIGINAL_FILES
-    require(actual == FILES, f"Catalog file mismatch. Missing {sorted(FILES - actual)}, "
-            f"unexpected {sorted(actual - FILES)}")
-    return FILES
+    actual = files(folder)
+    require("README.md" in actual, "Missing catalog README.md")
+    expected = PREVIOUS_CARDS.get(digest(folder / "README.md"), FILES)
+    if not strict:
+        actual = files(folder, download=expected)
+    require(actual == expected, f"Catalog file mismatch. Missing {sorted(expected - actual)}, "
+            f"unexpected {sorted(actual - expected)}")
+    return expected
 
 
 def verify(folder, source, rows, *, strict=True):
@@ -257,14 +311,31 @@ def verify(folder, source, rows, *, strict=True):
     require(yaml.safe_load((folder / "eval.yaml").read_text(encoding="utf-8")) == protocol(),
             "Evaluation configuration mismatch")
     card = (folder / "README.md").read_text(encoding="utf-8")
-    if names == FILES:
-        require(card == description(rows) or digest(folder / "README.md") == PRE_LICENSE_CARD_SHA256,
-                "Dataset card mismatch")
-        for name, expected in FIGURES.items():
-            require(digest(folder / name) == expected, f"Figure mismatch: {name}")
+    card_hash = digest(folder / "README.md")
+    require(card_hash in PREVIOUS_CARDS or card == description(rows), "Dataset card mismatch")
+    for name in names & FIGURES.keys():
+        expected = FIGURES[name]
+        if name == "assets/benchmark-overview.png" and card_hash in ORIGINAL_OVERVIEW_CARDS:
+            expected = "eb0754c756bc98e588577a6a4204210224dc7370cf2f3329dd18ff1d5361f2b6"
+        require(digest(folder / name) == expected, f"Figure mismatch: {name}")
+    if "task-viewer.html" in names:
+        require((folder / "task-viewer.html").read_bytes() == viewer(rows).encode(), "Task viewer mismatch")
     header = yaml.safe_load(card.split("---\n", 2)[1])
-    require(header["configs"][0]["data_files"] == [{"split": "test", "path": "task_cards.parquet"}],
-            "Invalid default split")
+    full = [{"split": "test", "path": "task_cards.parquet"}]
+    if "task_index.parquet" in names:
+        index = pq.read_table(folder / "task_index.parquet")
+        require(index.schema == INDEX_SCHEMA and index.to_pylist() == index_rows(rows),
+                "Task index schema or row mismatch")
+        for row in rows:
+            path = f"tasks/{row['task_id']}.md"
+            require((folder / path).read_bytes() == row["prompt"].encode(), f"Prompt mismatch: {path}")
+        require(header["configs"] == [
+            {"config_name": "default", "default": True,
+             "data_files": [{"split": "test", "path": "task_index.parquet"}]},
+            {"config_name": "full", "data_files": full},
+        ], "Invalid default or full split")
+    else:
+        require(header["configs"][0]["data_files"] == full, "Invalid default split")
     return names
 
 

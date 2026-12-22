@@ -15,6 +15,8 @@ from .evaluator import run
 from .grader import IMAGE
 from .providers import ENDPOINTS, valid_model, validate_retry_options
 
+DEFAULT_MAX_TOKENS = 150_000
+
 
 def positive(value):
     n = int(value)
@@ -60,7 +62,8 @@ def parser():
             c.add_argument("--model")
             c.add_argument("--workers", type=positive, help="concurrent generations")
             c.add_argument("--effort", help="optional OpenAI reasoning effort")
-            c.add_argument("--max-tokens", type=positive)
+            c.add_argument("--max-tokens", type=positive,
+                           help=f"requested output token limit (default: {DEFAULT_MAX_TOKENS:,})")
             c.add_argument("--temperature", type=float, help="explicit request setting if supported")
             c.add_argument("--request-timeout", type=positive)
             c.add_argument("--retries", type=nonnegative_int,
@@ -74,7 +77,7 @@ def parser():
 
 def generation_options(args):
     defaults = {"model": None, "provider": "openai", "workers": 1, "effort": None,
-                "max_tokens": 32000, "request_timeout": 1800, "temperature": None,
+                "max_tokens": DEFAULT_MAX_TOKENS, "request_timeout": 1800, "temperature": None,
                 "retries": 3, "retry_backoff": 2.0}
     if getattr(args, "resume", False):
         if args.out is None or not (args.out / "run.json").is_file():

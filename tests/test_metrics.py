@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from foresight_science.cli import parser, generation_options
+from foresight_science.cli import DEFAULT_MAX_TOKENS, parser, generation_options
 from foresight_science.evaluator import run
 from foresight_science.dataset import MANIFEST, REFS
 from foresight_science.metrics import summarize, score
@@ -192,11 +192,21 @@ class MetricTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(RuntimeError):
                 validate(failed, **change)
 
+    def test_output_budget_defaults(self):
+        configs = Path(__file__).resolve().parents[1] / "configs"
+        for config in (None, "default.toml", "responses.toml"):
+            with self.subTest(config=config):
+                flags = ["--config", str(configs / config)] if config else []
+                args = parser().parse_args(["evaluate", "--model", "mock", *flags])
+                generation_options(args)
+                self.assertEqual(args.max_tokens, 150_000)
+
     def test_usage_warning(self):
         from foresight_science.metrics import over_budget_tasks
+        limit = DEFAULT_MAX_TOKENS
         rows = [dict(task=str(i), output_tokens=value)
-                for i, value in enumerate((None, 0, 32000, 65000))]
-        self.assertEqual(over_budget_tasks(rows, 32000), ["3"])
+                for i, value in enumerate((None, 0, limit, limit + 1))]
+        self.assertEqual(over_budget_tasks(rows, limit), ["3"])
 
     def test_evaluate_with_usage(self):
         with TemporaryDirectory() as tmp:

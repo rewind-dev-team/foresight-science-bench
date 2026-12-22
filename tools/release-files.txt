@@ -64,6 +64,7 @@ tools/hf/figures.json
 tools/hf/inventory.py
 tools/hf/prompt_checks.py
 tools/hf/requirements.txt
+tools/hf/task-viewer.html.in
 tools/prepare_release.py
 tools/release-files.txt
 tools/release.py

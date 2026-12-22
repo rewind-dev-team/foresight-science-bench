@@ -78,14 +78,19 @@ python tools/hf/catalog.py build --output ../huggingface
 python tools/hf/catalog.py verify --output ../huggingface
 ```
 
-The output contains the [dataset card template](../tools/hf/dataset_card.md.in)
-rendered as README.md, the default Parquet test split, prompts, metadata,
-frozen reference times, `eval.yaml`, the evaluation ZIP, three figures and SHA256SUMS.
+The 64-file catalog includes the rendered [dataset card](../tools/hf/dataset_card.md.in),
+the cover, three figures, an offline viewer and 50 individual prompt files.
+The `default` configuration reads the six-column `task_index.parquet` for browsing.
+The `full` configuration reads `task_cards.parquet` for evaluation. Both expose
+the same 50 tasks in the same order on the `test` split. Each index entry links
+to a file in `tasks/` containing the exact prompt from the full row.
+The remaining files are `prompts.jsonl`, task metadata, frozen reference times,
+`eval.yaml`, the evaluation ZIP and `SHA256SUMS`.
 The CLI pins the evaluation ZIP using its own manifest. Keep the code and
 dataset versions aligned. The reference ZIP is distributed separately.
 
 Verification checks the dataset files and figures even in a Git or Hub download.
-It also accepts the original 1.0.0 distribution with its eight files and original card.
+Earlier 1.0.0 cards are checked against their original file inventories.
 It ignores Git internals, the top-level `.gitattributes`, the Hub cache's
 `CACHEDIR.TAG`, `.gitignore` and its lock, and matching `.metadata` and `.lock` files under
 `.cache/huggingface/download/`. A cache entry cannot replace a required
@@ -102,7 +107,8 @@ and compares the first five flattened entries of every illustration array
 (or all entries for shorter arrays) against the values shown in the prompt.
 It allows for rounding to six decimal places.
 
-Verification checks the allowlist, exact task IDs, prompt digests, all
-Parquet fields, study configuration, time budgets and the evaluation ZIP.
+Verification checks the allowlist, exact task IDs, prompt digests, both
+Parquet schemas and rows, the 50 prompt files, the offline viewer, study
+configuration, time budgets and the evaluation ZIP.
 Catalog generation never uploads files. Resolve licensing, attribution
 and access decisions before publication.

@@ -7,11 +7,9 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 FIGURES = json.loads((ROOT / "tools/hf/figures.json").read_bytes())
-SOURCE_FIGURES = {
-    **FIGURES,
-    "assets/foresight-science-cover.webp": "e31716975cae616dd0d7a26f9eeed6c80457f37dc1817d81906c9b1bde82ffb2",
-    # The Git history audit also checks the original banner.
+HISTORICAL_FIGURES = {
     "assets/foresight-science-banner.webp": "4b108213940c3e5d1c060672cbe52192942ee638dc2e8a38aea4fe69e4fec18f",
+    "assets/benchmark-overview.png": "eb0754c756bc98e588577a6a4204210224dc7370cf2f3329dd18ff1d5361f2b6",
 }
 RULES = {
     "private key": r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----",
@@ -28,8 +26,8 @@ PUBLIC_CONTACT = "research@rewind-science.com"
 PUBLIC_CONTACT_FILES = {"README.md", "CITATION.cff", "tools/release_audit.py"}
 
 
-def scan(name, data, *, source_path=None):
-    expected = SOURCE_FIGURES.get(source_path or name)
+def scan(name, data, *, source_path=None, identity_warnings=None):
+    expected = FIGURES.get(source_path or name)
     if expected is not None:
         if hashlib.sha256(data).hexdigest() != expected:
             raise ValueError(f"Unexpected figure contents: {name}")
@@ -46,6 +44,15 @@ def scan(name, data, *, source_path=None):
         for match in pattern.finditer(text):
             if label == "email address" and contact_allowed and match.group() == PUBLIC_CONTACT:
                 continue
+            if label == "email address" and identity_warnings is not None:
+                # A public package excludes Git headers. Still report author metadata to reviewers.
+                header = text.partition("\n\n")[0]
+                start = text.rfind("\n", 0, match.start()) + 1
+                if match.end() < len(header) and re.fullmatch(
+                    r"(?:author|committer) [^<>\n]+ <", text[start:match.start()]
+                ) and text[match.end()] == ">":
+                    identity_warnings.add(name)
+                    continue
             line = text.count("\n", 0, match.start()) + 1
             raise ValueError(f"Review {label} at {name}, line {line} (value hidden)")
 
@@ -66,7 +73,7 @@ def git(*args):
     return subprocess.check_output(["git", *args], cwd=ROOT)
 
 
-def audit_git(expected):
+def audit_git(expected, *, public_check=False):
     if not (ROOT / ".git").exists():
         print("No Git metadata. Skipping the Git object scan.")
         return
@@ -86,8 +93,10 @@ def audit_git(expected):
             raise ValueError("Review index conflicts or indirect files")
         scan("index/" + raw.decode(), git("cat-file", "blob", oid), source_path=raw.decode())
         seen.add(oid)
+    identity_warnings = set() if public_check else None
     for commit in commits:
-        scan("commit " + commit[:10], git("cat-file", "commit", commit))
+        scan("commit " + commit[:10], git("cat-file", "commit", commit),
+             identity_warnings=identity_warnings)
         for entry in git("ls-tree", "-rz", commit).split(b"\0"):
             if not entry:
                 continue
@@ -98,12 +107,17 @@ def audit_git(expected):
             if kind != "blob" or mode not in ("100644", "100755"):
                 raise ValueError(f"Unexpected Git entry at {commit[:10]} / {name}")
             if oid not in seen:
-                scan(commit[:10] + "/" + name, git("cat-file", "blob", oid), source_path=name)
+                data = git("cat-file", "blob", oid)
+                if name not in HISTORICAL_FIGURES or hashlib.sha256(data).hexdigest() != HISTORICAL_FIGURES[name]:
+                    scan(commit[:10] + "/" + name, data, source_path=name)
                 seen.add(oid)
+    if identity_warnings:
+        print("Warning: review Git author or committer email addresses before publishing: "
+              + ", ".join(sorted(identity_warnings)))
     print(f"Scanned {len(commits)} reachable or reflog commits and {len(seen)} distinct Git blobs.")
 
 
-def inventory():
+def inventory(*, public_check=False):
     names = (ROOT / "tools/release-files.txt").read_text(encoding="utf-8").splitlines()
     if names != sorted(set(names)) or "tools/release-files.txt" not in names:
         raise ValueError("Expected a sorted, unique source inventory including itself")
@@ -116,7 +130,7 @@ def inventory():
         data = path.read_bytes()
         scan(name, data)
         files[name] = data
-    audit_git(set(names))
+    audit_git(set(names), public_check=public_check)
     for name, data in files.items():
         if name.endswith(".md"):
             for link in re.findall(r"\]\(([^)]+)\)", data.decode()):

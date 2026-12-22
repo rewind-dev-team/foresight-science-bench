@@ -12,6 +12,10 @@ python tools/release.py check --hf ../huggingface
 
 See [integration checks](ACCEPTANCE.md) for the installed CLI self-test.
 
+In a Git checkout, `check` reports author and committer email addresses
+in Git headers for review. The maintainer `build` treats these findings as
+errors. Both commands enforce the same checks on file contents and commit messages.
+
 The catalog check compares the prompt, metadata, Parquet and evaluation
 files, including target shapes and tolerances. It rejects any task whose
 two target arrays can be matched by the same fixed predictions across

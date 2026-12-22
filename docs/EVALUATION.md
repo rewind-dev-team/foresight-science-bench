@@ -50,7 +50,8 @@ foresight evaluate --model "$MODEL" --task fs-09 --provider gemini
 foresight evaluate --model "$MODEL" --workers 8 --out runs/first-full
 ```
 
-The maximum output token count defaults to 32,000. Adjust `--max-tokens`
+New evaluations request up to 150,000 output tokens per task by default.
+Resumed runs use the limit recorded in `run.json`. Adjust `--max-tokens`
 to fit the selected provider and disclose the setting. The request timeout
 defaults to 1,800 seconds. It is independent of the program's time budget.
 Explicit flags override a [TOML file](../configs/default.toml).

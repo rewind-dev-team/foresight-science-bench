@@ -16,6 +16,29 @@ HERE = Path(__file__).resolve().parents[1] / "tools" / "hf"
 
 
 class CatalogTests(unittest.TestCase):
+    def test_full_catalog_layout(self):
+        try:
+            from tools.hf import catalog
+        except ModuleNotFoundError as exc:
+            if exc.name not in {"pyarrow", "numpy", "yaml"}:
+                raise
+            self.skipTest("Install the catalog dependencies to check the complete dataset layout")
+        expected = catalog.ORIGINAL_FILES | {
+            "assets/benchmark-overview.png", "assets/foresight-science-cover.webp",
+            "assets/model-results.png", "assets/output-tokens.png",
+            "task-viewer.html", "task_index.parquet",
+        } | {f"tasks/fs-{i:02d}.md" for i in range(1, 51)}
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for name in expected:
+                path = folder / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            self.assertEqual(catalog.check_inventory(folder, strict=True), expected)
+            (folder / "tasks/fs-50.md").unlink()
+            with self.assertRaisesRegex(ValueError, "tasks/fs-50.md"):
+                catalog.check_inventory(folder, strict=False)
+
     def test_download_metadata_and_strict_inventory(self):
         required = {"README.md", "metadata/tasks.json"}
         auxiliary = {".gitattributes", ".cache/huggingface/.gitignore",

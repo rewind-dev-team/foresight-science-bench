@@ -4,11 +4,13 @@
 
 [Dataset](https://huggingface.co/datasets/RewindScience/Foresight-Science) · [Blog](https://rewind-science.com/blog) · [Quick start](docs/QUICKSTART.md)
 
-Foresight-Science-Bench (FSB) is a benchmark for predicting scientific outcomes in a single attempt. Each task specifies a scientific system, the available observations and the quantities of interest, and a language model writes one Python program to predict those quantities. The grader compares the predictions with reference values on two independent hidden datasets, and both runs must meet the accuracy, time and feasibility requirements to pass.
+Foresight-Science-Bench (FSB) is a benchmark for predicting scientific outcomes in a single attempt. Each task specifies a scientific system, the available observations and the quantities of interest, and a language model writes one Python program to predict those quantities. The grader compares the predictions with reference values on two independent datasets, A and B. Both runs must meet the accuracy, time and feasibility requirements to pass.
+
+**The evaluation archive includes test inputs and reference targets for reproducibility.** During blind evaluation, the model receives only the task prompt. The grader runs the submitted program on A and B after the model has returned its answer.
 
 FSB has 50 tasks across 7 scientific domains and 31 subdomains. They range from estimating the amounts of four analytes in a sample using overlapping detector signals to forecasting glacier flow under five warming scenarios. The 100 datasets contain 7,884,970 input values and 97,400 target values.
 
-<p align="center"><img src="assets/benchmark-overview.png" alt="The 50 tasks by domain and subdomain. A model submits one program, which must pass on both hidden datasets, A and B." width="900"></p>
+<p align="center"><img src="assets/benchmark-overview.png" alt="The 50 tasks by domain and subdomain. A model submits one program, which must pass on both datasets, A and B." width="900"></p>
 
 ## Results
 
@@ -59,7 +61,9 @@ foresight verify
 foresight grade --task fs-09 --submission path/to/solve.py
 ```
 
-To evaluate a model on all 50 tasks, set `MODEL` and `PROVIDER` and configure the corresponding [API credentials](docs/EVALUATION.md#model-connections). The following command requests one submission per task and grades each submission on both datasets.
+The commands above check the evaluation ZIP. [Full dataset verification](docs/QUICKSTART.md#dataset-verification) also checks the task index, 50 prompt files, offline viewer, figures and metadata.
+
+To evaluate a model on all 50 tasks, set `MODEL` and `PROVIDER` and configure the corresponding [API credentials](docs/EVALUATION.md#model-connections). The CLI requests up to 150,000 output tokens per task by default. Set `--max-tokens` to match the provider's supported limit.
 
 ```sh
 foresight evaluate --model "$MODEL" --provider "$PROVIDER"
@@ -94,7 +98,7 @@ If you use Foresight-Science-Bench, please cite the [GitHub repository](https://
 
 The FSB code, including the model runner, grader and verification tools, is licensed under the [Apache License 2.0](LICENSE).
 
-The [FSB dataset](https://huggingface.co/datasets/RewindScience/Foresight-Science) is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It includes the task prompts, metadata, example data, A/B inputs, numerical answers and grading specifications. Anyone who downloads the evaluation ZIP can read the answers. For blind evaluation, give the model only the prompt and keep the ZIP on the grading machine.
+The [FSB dataset](https://huggingface.co/datasets/RewindScience/Foresight-Science) is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It includes the task prompts, metadata, example data, A/B inputs, numerical answers and grading specifications.
 
 The reference programs are private and excluded from both licenses. Rewind Science reserves all rights to its logo and branded artwork, including the cover. Third-party materials retain their own license terms.
 
