@@ -18,6 +18,8 @@ RULES = {
     "email address": r"\b[\w.+-]+@(?![\w.-]*noreply\.github\.com\b|example\.(?:org|com)\b)[\w-]+(?:\.[\w-]+)+\b",
 }
 PATTERNS = {k: re.compile(v) for k, v in RULES.items()}
+PUBLIC_CONTACT = "research@rewind-science.com"
+PUBLIC_CONTACT_FILES = {"README.md", "CITATION.cff", "tools/release_audit.py"}
 
 
 def scan(name, data, *, source_path=None):
@@ -29,9 +31,15 @@ def scan(name, data, *, source_path=None):
     if b"\x00" in data:
         raise ValueError(f"Unexpected binary file in text set: {name}")
     text = data.decode("utf-8")
+    # The wheel embeds the README in its package metadata.
+    path = source_path or name
+    contact_allowed = path in PUBLIC_CONTACT_FILES or re.fullmatch(
+        r"foresight_science-[\w.]+\.dist-info/METADATA", path
+    )
     for label, pattern in PATTERNS.items():
-        match = pattern.search(text)
-        if match:
+        for match in pattern.finditer(text):
+            if label == "email address" and contact_allowed and match.group() == PUBLIC_CONTACT:
+                continue
             line = text.count("\n", 0, match.start()) + 1
             raise ValueError(f"Review {label} at {name}, line {line} (value hidden)")
 

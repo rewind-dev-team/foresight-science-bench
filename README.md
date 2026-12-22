@@ -75,6 +75,21 @@ This repository contains the model runner, the grader and the checks used to val
 
 See the [contribution guide](CONTRIBUTING.md) for pull requests and the [security policy](SECURITY.md) for private reports.
 
+## Citation
+
+If you use Foresight-Science-Bench, please cite the [GitHub repository](https://github.com/rewind-dev-team/foresight-science-bench).
+
+```bibtex
+@misc{foresightsciencebench2026,
+  title  = {{Foresight-Science-Bench}},
+  author = {{Rewind Science Team}},
+  year   = {2026},
+  url    = {https://github.com/rewind-dev-team/foresight-science-bench}
+}
+```
+
 ## License
 
 Licensing and redistribution terms are pending. See [LICENSE](LICENSE).
+
+Contact the Rewind Science Team at [research@rewind-science.com](mailto:research@rewind-science.com).

@@ -1,6 +1,6 @@
 """Release checks use synthetic fixtures and never require a data archive."""
 import unittest
-from tools.release_audit import safe_path, scan
+from tools.release_audit import PUBLIC_CONTACT, safe_path, scan
 
 
 class AuditTests(unittest.TestCase):
@@ -29,6 +29,18 @@ class AuditTests(unittest.TestCase):
             scan("sample", b"first\n" + token)
         self.assertNotIn(token.decode(), str(ctx.exception))
         self.assertIn("line 2", str(ctx.exception))
+
+    def test_public_contact_is_limited_to_documentation(self):
+        contact = PUBLIC_CONTACT.encode()
+        for path in ("README.md", "CITATION.cff", "foresight_science-1.0.0.dist-info/METADATA"):
+            with self.subTest(path=path):
+                scan(path, contact)
+                scan("index/" + path, contact, source_path=path)
+                for other in (b"x" + contact, contact + b".test", b"staff@" + b"rewind-science.com"):
+                    with self.assertRaises(ValueError):
+                        scan(path, contact + b"\n" + other)
+        with self.assertRaises(ValueError):
+            scan("commit 1234567", contact)
 
     def test_machine_and_personal_information(self):
         for data in (b"/mnt/" + b"internal/dir", b"private@" + b"domain.test",
