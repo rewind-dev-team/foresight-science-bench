@@ -8,8 +8,11 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 FIGURES = json.loads((ROOT / "tools/hf/figures.json").read_bytes())
 HISTORICAL_FIGURES = {
-    "assets/foresight-science-banner.webp": "4b108213940c3e5d1c060672cbe52192942ee638dc2e8a38aea4fe69e4fec18f",
-    "assets/benchmark-overview.png": "eb0754c756bc98e588577a6a4204210224dc7370cf2f3329dd18ff1d5361f2b6",
+    "assets/foresight-science-banner.webp": {"4b108213940c3e5d1c060672cbe52192942ee638dc2e8a38aea4fe69e4fec18f"},
+    "assets/benchmark-overview.png": {
+        "eb0754c756bc98e588577a6a4204210224dc7370cf2f3329dd18ff1d5361f2b6",
+        "7d5da3fe558405e47307a3bc418f16515d52e6e17f9841222d17a70440ede60f",
+    },
 }
 RULES = {
     "private key": r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----",
@@ -23,7 +26,7 @@ RULES = {
 }
 PATTERNS = {k: re.compile(v) for k, v in RULES.items()}
 PUBLIC_CONTACT = "research@rewind-science.com"
-PUBLIC_CONTACT_FILES = {"README.md", "CITATION.cff", "tools/release_audit.py"}
+PUBLIC_CONTACT_FILES = {"README.md", "CITATION.cff", "tools/hf/dataset_card.md.in", "tools/release_audit.py"}
 
 
 def scan(name, data, *, source_path=None, identity_warnings=None):
@@ -108,7 +111,7 @@ def audit_git(expected, *, public_check=False):
                 raise ValueError(f"Unexpected Git entry at {commit[:10]} / {name}")
             if oid not in seen:
                 data = git("cat-file", "blob", oid)
-                if name not in HISTORICAL_FIGURES or hashlib.sha256(data).hexdigest() != HISTORICAL_FIGURES[name]:
+                if name not in HISTORICAL_FIGURES or hashlib.sha256(data).hexdigest() not in HISTORICAL_FIGURES[name]:
                     scan(commit[:10] + "/" + name, data, source_path=name)
                 seen.add(oid)
     if identity_warnings:

@@ -45,24 +45,28 @@ ILLUSTRATED_FILES = ORIGINAL_FILES | {name for name in FIGURES if name.endswith(
 INDEX_FILES = ILLUSTRATED_FILES | {"task_index.parquet"} | {f"tasks/{task}.md" for task in REFS}
 FILES = INDEX_FILES | FIGURES.keys() | {"task-viewer.html"}
 
-# Pin each earlier card to its exact layout. A missing file must never select a smaller layout.
+# Each published card pins both its inventory and its version of the overview.
+OVERVIEW = "assets/benchmark-overview.png"
+ORIGINAL_OVERVIEW = "eb0754c756bc98e588577a6a4204210224dc7370cf2f3329dd18ff1d5361f2b6"
+TABLE_OVERVIEW = "7d5da3fe558405e47307a3bc418f16515d52e6e17f9841222d17a70440ede60f"
 PREVIOUS_CARDS = {
-    "ada999de9b0d3025693dfb9c2e0915058f99fa548e063eac680815b4c6e866b2": ORIGINAL_FILES,
-    "7af28a73a4fdee5c2555aac094ac58d1728dedac25fe35c32631694274e9e64f": ILLUSTRATED_FILES,
-    "68d9f1ffe9f4efc89a10da6285624db60f97fee2117331d288e9de19c513772d": ILLUSTRATED_FILES,
-    "1f8f06f7570edae7565b1d0915cb07b8b87b39c1951c61ef6d70d2faf615efcc": ILLUSTRATED_FILES,
-    "bb23690f2bae2e4f9aa1ab5343c901c484c163e25d06143e880591704af8bc25": INDEX_FILES,
-    "87467b45375a16ec2c730eec381ab2c3c2f104486e24eb193aa37011bf94bc19": FILES,
-    "ff928cc1386769deb9e05cc97eb1bee5915110da9d02d8145443f3f8f476cd22": FILES,
-    "8115976d725e4dd78ed330bcd29daf44bb0829f75b0dea0c96eeff042f08402e": FILES,
-    "7034603049e5eb512b63c48fa01040187c93ff13e2f15b3765d5976c64b6e653": FILES,
-    "a6c967aedf57bb676313680cd1cf09e982a55054d56417dd6e7fc190ebfda05b": FILES,
-    "7e1e77ac012e39d7ae37f6bdb746b3ee724b8904e38af7ee74d03336ee55b348": FILES,
+    "ada999de9b0d3025693dfb9c2e0915058f99fa548e063eac680815b4c6e866b2": (ORIGINAL_FILES, None),
+    "7af28a73a4fdee5c2555aac094ac58d1728dedac25fe35c32631694274e9e64f": (ILLUSTRATED_FILES, ORIGINAL_OVERVIEW),
+    "68d9f1ffe9f4efc89a10da6285624db60f97fee2117331d288e9de19c513772d": (ILLUSTRATED_FILES, TABLE_OVERVIEW),
+    "1f8f06f7570edae7565b1d0915cb07b8b87b39c1951c61ef6d70d2faf615efcc": (ILLUSTRATED_FILES, TABLE_OVERVIEW),
+    "bb23690f2bae2e4f9aa1ab5343c901c484c163e25d06143e880591704af8bc25": (INDEX_FILES, ORIGINAL_OVERVIEW),
+    "87467b45375a16ec2c730eec381ab2c3c2f104486e24eb193aa37011bf94bc19": (FILES, TABLE_OVERVIEW),
+    "ff928cc1386769deb9e05cc97eb1bee5915110da9d02d8145443f3f8f476cd22": (FILES, TABLE_OVERVIEW),
+    "8115976d725e4dd78ed330bcd29daf44bb0829f75b0dea0c96eeff042f08402e": (FILES, TABLE_OVERVIEW),
+    "7034603049e5eb512b63c48fa01040187c93ff13e2f15b3765d5976c64b6e653": (FILES, TABLE_OVERVIEW),
+    "a6c967aedf57bb676313680cd1cf09e982a55054d56417dd6e7fc190ebfda05b": (FILES, TABLE_OVERVIEW),
+    "7e1e77ac012e39d7ae37f6bdb746b3ee724b8904e38af7ee74d03336ee55b348": (FILES, TABLE_OVERVIEW),
+    "2fce74e480b3913dabf7cdf6fd5b80c0f9b7757a5461549ce24072f337f28b2b": (FILES, TABLE_OVERVIEW),
 }
-ORIGINAL_OVERVIEW_CARDS = {
-    "7af28a73a4fdee5c2555aac094ac58d1728dedac25fe35c32631694274e9e64f",
-    "bb23690f2bae2e4f9aa1ab5343c901c484c163e25d06143e880591704af8bc25",
-}
+
+
+def card_layout(card_hash):
+    return PREVIOUS_CARDS.get(card_hash, (FILES, FIGURES[OVERVIEW]))
 
 
 def require(test, reason):
@@ -292,7 +296,7 @@ def generate(folder, source, rows):
 def check_inventory(folder, *, strict):
     actual = files(folder)
     require("README.md" in actual, "Missing catalog README.md")
-    expected = PREVIOUS_CARDS.get(digest(folder / "README.md"), FILES)
+    expected, _ = card_layout(digest(folder / "README.md"))
     if not strict:
         actual = files(folder, download=expected)
     require(actual == expected, f"Catalog file mismatch. Missing {sorted(expected - actual)}, "
@@ -316,10 +320,9 @@ def verify(folder, source, rows, *, strict=True):
     card = (folder / "README.md").read_text(encoding="utf-8")
     card_hash = digest(folder / "README.md")
     require(card_hash in PREVIOUS_CARDS or card == description(rows), "Dataset card mismatch")
+    _, overview = card_layout(card_hash)
     for name in names & FIGURES.keys():
-        expected = FIGURES[name]
-        if name == "assets/benchmark-overview.png" and card_hash in ORIGINAL_OVERVIEW_CARDS:
-            expected = "eb0754c756bc98e588577a6a4204210224dc7370cf2f3329dd18ff1d5361f2b6"
+        expected = overview if name == OVERVIEW else FIGURES[name]
         require(digest(folder / name) == expected, f"Figure mismatch: {name}")
     if "task-viewer.html" in names:
         require((folder / "task-viewer.html").read_bytes() == viewer(rows).encode(), "Task viewer mismatch")

@@ -32,7 +32,8 @@ class AuditTests(unittest.TestCase):
 
     def test_public_contact_is_limited_to_documentation(self):
         contact = PUBLIC_CONTACT.encode()
-        for path in ("README.md", "CITATION.cff", "foresight_science-1.0.0.dist-info/METADATA"):
+        for path in ("README.md", "CITATION.cff", "tools/hf/dataset_card.md.in",
+                     "foresight_science-1.0.0.dist-info/METADATA"):
             with self.subTest(path=path):
                 scan(path, contact)
                 scan("index/" + path, contact, source_path=path)

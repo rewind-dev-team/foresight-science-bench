@@ -10,7 +10,7 @@ Foresight-Science-Bench (FSB) is a benchmark for predicting scientific outcomes 
 
 FSB has 50 tasks across 7 scientific domains and 31 subdomains. They range from estimating the amounts of four analytes in a sample using overlapping detector signals to forecasting glacier flow under five warming scenarios. The 100 datasets contain 7,884,970 input values and 97,400 target values.
 
-<p align="center"><img src="assets/benchmark-overview.png" alt="The 50 tasks by domain and subdomain. A model submits one program, which must pass on both datasets, A and B." width="900"></p>
+<p align="center"><img src="assets/benchmark-overview.png" alt="The 50 tasks span 7 domains and 31 subdomains. For each task, one program must pass both hidden tests." width="900"></p>
 
 ## Results
 

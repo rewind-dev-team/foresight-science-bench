@@ -32,7 +32,7 @@ Foresight-Science-Bench (FSB) tests whether language models can predict scientif
 
 For each task, the model sees only the prompt and submits one Python program without using tools or receiving execution feedback. The evaluator runs the same program on two independent studies, A and B. Each run must meet the accuracy, runtime and feasibility requirements for the task to pass.
 
-![Coverage of 50 tasks across seven domains and the two-study evaluation protocol.](./assets/benchmark-overview.png)
+![The 50 tasks span 7 domains and 31 subdomains. For each task, one program must pass both hidden tests.](./assets/benchmark-overview.png)
 
 ## Results
 
