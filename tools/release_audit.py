@@ -9,6 +9,8 @@ ROOT = Path(__file__).resolve().parents[1]
 FIGURES = json.loads((ROOT / "tools/hf/figures.json").read_bytes())
 SOURCE_FIGURES = {
     **FIGURES,
+    "assets/foresight-science-cover.webp": "e31716975cae616dd0d7a26f9eeed6c80457f37dc1817d81906c9b1bde82ffb2",
+    # The Git history audit also checks the original banner.
     "assets/foresight-science-banner.webp": "4b108213940c3e5d1c060672cbe52192942ee638dc2e8a38aea4fe69e4fec18f",
 }
 RULES = {

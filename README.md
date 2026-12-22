@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/foresight-science-banner.webp" alt="Rewind Science — Foresight Science Bench, 50 tasks across 7 domains and 31 subdomains. The wave is based on a vibration scan from task fs-03." width="100%"></p>
+<p align="center"><img src="assets/foresight-science-cover.webp" alt="Rewind Science — Foresight Science Bench. The wave is based on a vibration scan from task fs-03." width="100%"></p>
 
 # Foresight-Science-Bench (FSB)
 
