@@ -1,5 +1,5 @@
 ---
-pretty_name: Foresight-Science-Bench
+pretty_name: Foresight-Science-Bench (FSB)
 language:
 - en
 size_categories:
@@ -16,11 +16,11 @@ configs:
     path: task_cards.parquet
 ---
 
-# Foresight-Science-Bench
+# Foresight-Science-Bench (FSB)
 
 [GitHub](https://github.com/rewind-dev-team/foresight-science-bench) · [Research blog](https://rewind-science.com/blog)
 
-Foresight-Science-Bench measures one-shot scientific modeling. Given a task prompt, a model writes one Python program to predict numerical results for two independent studies. The evaluator runs the same program on each study’s inputs. A task passes when both runs meet the accuracy, runtime and feasibility requirements.
+Foresight-Science-Bench (FSB) measures one-shot scientific modeling. Given a task prompt, a model writes one Python program to predict numerical results for two independent studies. The evaluator runs the same program on each study’s inputs. A task passes when both runs meet the accuracy, runtime and feasibility requirements.
 
 The benchmark contains **50 tasks across 7 scientific domains and 31 subdomains**. The 100 studies contain 7,884,970 input values and 97,400 target values. Release @VERSION@ provides one row per task in the default `test` split.
 

@@ -1,12 +1,12 @@
 <p align="center"><img src="assets/foresight-science-banner.webp" alt="Rewind Science — Foresight Science Bench, 50 tasks across 7 domains and 31 subdomains. The wave is based on a vibration scan from task fs-03." width="100%"></p>
 
-# Foresight-Science-Bench (SFB)
+# Foresight-Science-Bench (FSB)
 
 [Dataset](https://huggingface.co/datasets/RewindScience/Foresight-Science) · [Blog](https://rewind-science.com/blog) · [Quick start](docs/QUICKSTART.md)
 
-Foresight-Science-Bench (SFB) is a benchmark for predicting scientific outcomes in a single attempt. Each task specifies a scientific system, the available observations and the quantities of interest, and a language model writes one Python program to predict those quantities. The grader compares the predictions with reference values on two independent hidden datasets, and both runs must meet the accuracy, time and feasibility requirements to pass.
+Foresight-Science-Bench (FSB) is a benchmark for predicting scientific outcomes in a single attempt. Each task specifies a scientific system, the available observations and the quantities of interest, and a language model writes one Python program to predict those quantities. The grader compares the predictions with reference values on two independent hidden datasets, and both runs must meet the accuracy, time and feasibility requirements to pass.
 
-SFB has 50 tasks across 7 scientific domains and 31 subdomains. They range from estimating the amounts of four analytes in a sample using overlapping detector signals to forecasting glacier flow under five warming scenarios. The 100 datasets contain 7,884,970 input values and 97,400 target values.
+FSB has 50 tasks across 7 scientific domains and 31 subdomains. They range from estimating the amounts of four analytes in a sample using overlapping detector signals to forecasting glacier flow under five warming scenarios. The 100 datasets contain 7,884,970 input values and 97,400 target values.
 
 <p align="center"><img src="assets/benchmark-overview.png" alt="The 50 tasks by domain and subdomain. A model submits one program, which must pass on both hidden datasets, A and B." width="900"></p>
 
