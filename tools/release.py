@@ -12,7 +12,7 @@ import tempfile
 import tomllib
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
-from release_audit import ROOT, inventory, scan
+from release_audit import FIGURES, ROOT, inventory, scan
 
 
 def require(condition, message):
@@ -34,7 +34,7 @@ def sha(data):
 def check_pair(code, files, args):
     version = tomllib.loads(files["pyproject.toml"].decode())["project"]["version"]
     require(re.fullmatch(r"[0-9]+(?:\.[0-9]+){2}(?:rc[0-9]+)?", version), "Unexpected version")
-    for path in ("README.md", "README.zh-CN.md", "RELEASE.md", "docs/DATASET.md",
+    for path in ("README.md", "RELEASE.md", "docs/DATASET.md",
                  "docs/QUICKSTART.md", ".env.example"):
         require(version in files[path].decode(), f"Review version in {path}")
     for path, prefix in (("CITATION.cff", "version:"), ("tools/prepare_release.py", "RELEASE ="),
@@ -50,7 +50,7 @@ def check_pair(code, files, args):
         require(item["filename"] == f"foresight-science-{version}-{kind}.zip"
                 and len(item["files"]) == count, f"Unexpected {kind} manifest")
         digests[item["filename"]] = item["sha256"]
-    # The public dataset has its own eight-file inventory, verified by catalog.py.
+    # The dataset inventory is checked by catalog.py.
     if args.action == "build" or args.source != args.hf:
         require((args.source / "SHA256SUMS").read_text(encoding="utf-8") ==
                 "".join(f"{digests[k]}  {k}\n" for k in sorted(digests)), "Source digest list mismatch")
@@ -108,6 +108,7 @@ def build(tmp, code, files, version, args):
     names = {"README.md", "prompts.jsonl", "eval.yaml", "metadata/tasks.json",
              "metadata/reference_times.json", "task_cards.parquet", "SHA256SUMS",
              f"foresight-science-{version}-evaluation.zip"}
+    names.update(name for name in FIGURES if (args.hf / name).is_file())
     with ZipFile(dataset, "w") as z:
         for name in sorted(names):
             z.writestr(ZipInfo(name), (args.hf / name).read_bytes(), compress_type=ZIP_DEFLATED)

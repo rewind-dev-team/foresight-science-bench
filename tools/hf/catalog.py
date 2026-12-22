@@ -35,8 +35,12 @@ SCHEMA = pa.schema([
     ("time_limit", pa.float64()), ("prompt_sha256", pa.string()),
 ])
 EVALUATION_ZIP = MANIFEST["bundles"]["evaluation"]["filename"]
-FILES = {EVALUATION_ZIP, "README.md", "task_cards.parquet", "prompts.jsonl", "metadata/tasks.json",
+FIGURES = json.loads((HERE / "figures.json").read_bytes())
+ORIGINAL_FILES = {EVALUATION_ZIP, "README.md", "task_cards.parquet", "prompts.jsonl", "metadata/tasks.json",
          "metadata/reference_times.json", "eval.yaml", "SHA256SUMS"}
+FILES = ORIGINAL_FILES | FIGURES.keys()
+# The first 1.0.0 distribution has the same tasks and predates the illustrated card.
+ORIGINAL_CARD_SHA256 = "ada999de9b0d3025693dfb9c2e0915058f99fa548e063eac680815b4c6e866b2"
 
 
 def require(test, reason):
@@ -214,6 +218,9 @@ def write(folder, name, text):
 
 def generate(folder, source, rows):
     (folder / "metadata").mkdir()
+    (folder / "assets").mkdir()
+    for name in FIGURES:
+        shutil.copyfile(ROOT / name, folder / name)
     pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), folder / "task_cards.parquet",
                    compression="zstd", use_dictionary=["domain", "subdomain"])
     shutil.copyfile(source / "prompts.jsonl", folder / "prompts.jsonl")
@@ -227,14 +234,17 @@ def generate(folder, source, rows):
 
 def check_inventory(folder, *, strict):
     actual = files(folder, download=None if strict else FILES)
+    if actual == ORIGINAL_FILES and digest(folder / "README.md") == ORIGINAL_CARD_SHA256:
+        return ORIGINAL_FILES
     require(actual == FILES, f"Catalog file mismatch. Missing {sorted(FILES - actual)}, "
             f"unexpected {sorted(actual - FILES)}")
+    return FILES
 
 
 def verify(folder, source, rows, *, strict=True):
-    check_inventory(folder, strict=strict)
+    names = check_inventory(folder, strict=strict)
     archive(folder, "evaluation")
-    require((folder / "SHA256SUMS").read_bytes() == sums(folder, FILES).encode(),
+    require((folder / "SHA256SUMS").read_bytes() == sums(folder, names).encode(),
             "Catalog checksum mismatch")
     table = pq.read_table(folder / "task_cards.parquet")
     require(table.schema == SCHEMA and table.to_pylist() == rows, "Parquet schema or row mismatch")
@@ -245,10 +255,14 @@ def verify(folder, source, rows, *, strict=True):
     require(yaml.safe_load((folder / "eval.yaml").read_text(encoding="utf-8")) == protocol(),
             "Evaluation configuration mismatch")
     card = (folder / "README.md").read_text(encoding="utf-8")
-    require(card == description(rows), "Dataset card mismatch")
+    if names == FILES:
+        require(card == description(rows), "Dataset card mismatch")
+        for name, expected in FIGURES.items():
+            require(digest(folder / name) == expected, f"Figure mismatch: {name}")
     header = yaml.safe_load(card.split("---\n", 2)[1])
     require(header["configs"][0]["data_files"] == [{"split": "test", "path": "task_cards.parquet"}],
             "Invalid default split")
+    return names
 
 
 def stage_optional(folder, source, build):
@@ -304,17 +318,17 @@ def main():
             if folder.exists():
                 require(not (files(folder) - FILES), "Unexpected files in the output directory")
                 if files(folder):
-                    require(files(folder) == FILES and
-                            (folder / "SHA256SUMS").read_bytes() == sums(folder, FILES).encode(),
+                    existing = check_inventory(folder, strict=True)
+                    require((folder / "SHA256SUMS").read_bytes() == sums(folder, existing).encode(),
                             "Existing output has local edits. Build into a new directory.")
             for name in sorted(FILES - {"SHA256SUMS"}) + ["SHA256SUMS"]:
                 target = folder / name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 (stage / name).replace(target)
-    verify(folder, source, rows, strict=args.strict or args.action == "build")
+    verified = verify(folder, source, rows, strict=args.strict or args.action == "build")
     if optional:
         stage_optional(optional, source, args.action == "build")
-    print(f"Verified {len(rows)} cards, {len(FILES)} catalog files and {len(REFS)} task budgets.")
+    print(f"Verified {len(rows)} cards, {len(verified)} catalog files and {len(REFS)} task budgets.")
     if optional:
         print("Verified evaluation and reference ZIPs in separate folders.")
 

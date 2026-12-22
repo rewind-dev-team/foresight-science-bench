@@ -53,13 +53,13 @@ indicates a negative verdict for grade or oracle, and exit 2 indicates
 an incomplete run or configuration error. A completed model evaluation
 reports its actual pass rate even if every submission fails.
 
-## Which check should I run?
+## Dataset verification
 
 - `foresight verify` checks the cached evaluation ZIP and its members.
   Add `--data ../huggingface` to check that archive directly in the extracted dataset.
   It does not validate the neighboring JSONL, metadata or Parquet files.
 - To verify the whole dataset, run the following from the source root
-  with the dataset in the sibling directory. This checks all eight required
+  with the dataset in the sibling directory. This checks the required
   files against the source catalog and scoring rules. Known Git and Hub
   download metadata are allowed. Add `--strict` to reject download extras
   when checking a clean distribution directory.

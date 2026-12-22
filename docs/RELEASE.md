@@ -37,7 +37,7 @@ python tools/release.py build --hf ../huggingface --output ../build
 Use `--source` to specify another input directory on each command.
 The release script accepts `--hf-python` for a separate catalog environment.
 It validates the source allowlist, package and dataset. Only stage the
-reviewed code and eight dataset files. The dataset includes the evaluation
+reviewed code, dataset files and figures. The dataset includes the evaluation
 ZIP with the targets. Keep the reference ZIP and build inputs private.
 The build checks the installed CLI against an isolated copy of the packaged
 dataset. Review licensing and access before publication.

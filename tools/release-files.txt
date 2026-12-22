@@ -10,9 +10,11 @@ CITATION.cff
 CONTRIBUTING.md
 LICENSE
 README.md
-README.zh-CN.md
 RELEASE.md
 SECURITY.md
+assets/benchmark-overview.png
+assets/model-results.png
+assets/output-tokens.png
 configs/default.toml
 configs/responses.toml
 docker/.dockerignore
@@ -57,6 +59,7 @@ tools/check_runs.py
 tools/hf/cards.json
 tools/hf/catalog.py
 tools/hf/dataset_card.md.in
+tools/hf/figures.json
 tools/hf/inventory.py
 tools/hf/prompt_checks.py
 tools/hf/requirements.txt

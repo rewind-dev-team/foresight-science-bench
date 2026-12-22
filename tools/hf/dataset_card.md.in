@@ -1,5 +1,5 @@
 ---
-pretty_name: Foresight Science
+pretty_name: Foresight-Science-Bench
 language:
 - en
 size_categories:
@@ -16,20 +16,33 @@ configs:
     path: task_cards.parquet
 ---
 
-# Foresight Science
+# Foresight-Science-Bench
 
-**50 scientific programming tasks · 100 evaluation studies · version @VERSION@**
+[GitHub](https://github.com/SlyDl/Foresight-Science) · [Research blog](https://rewind-science.com/blog)
 
-Can a model write one Python program that predicts the results of two
-unseen studies? Each Foresight Science task specifies a scientific setting,
-the observations available at runtime and the quantities to predict.
-The same program must work on both studies without feedback.
+Foresight-Science-Bench measures one-shot scientific modeling. Given a task prompt, a model writes one Python program to predict numerical results for two independent studies. The evaluator runs the same program on each study’s inputs. A task passes when both runs meet the accuracy, runtime and feasibility requirements.
 
-This dataset includes the task catalog, prompts and the evaluation ZIP.
-The ZIP contains the test inputs, scoring specifications and **target arrays**.
-Give only the prompt to the model. Reference programs are kept separately.
+The benchmark contains **50 tasks across 7 scientific domains and 31 subdomains**. The 100 studies contain 7,884,970 input values and 97,400 target values. Release @VERSION@ provides one row per task in the default `test` split.
 
-## Explore a task
+![Coverage of 50 tasks across seven domains and the two-study evaluation protocol.](./assets/benchmark-overview.png)
+
+## Task structure
+
+The `prompt` field contains the exact English instruction for generation. Each row also identifies the domain, the requested outputs and the time budget. The separate evaluation archive contains the inputs for Studies A and B, reference target arrays and grading specifications. Only the prompt is sent to the model. The evaluation archive contains everything needed to grade a submission.
+
+## Results
+
+Across 16 models and 800 first submissions, **173 submissions passed both studies (21.6%)**. GPT-6.3 Astra led on both metrics with 26 of 50 tasks passed (52%) and a mean quality score of 0.7466. Mean Q averages task quality on a 0–1 scale, including partial credit.
+
+![Pass@1 and mean task quality for 16 models, each evaluated on all 50 tasks.](./assets/model-results.png)
+
+### Output tokens
+
+GPT-6.2 Astra passed 24 of 50 tasks with an average of 6,307 output tokens per task. Gemini 4 Carbon averaged 121,972 output tokens per task and passed 17. The averages include all 50 first submissions for each model.
+
+![Mean output tokens per task and Pass@1 for 16 models, sorted by mean output length.](./assets/output-tokens.png)
+
+## Example task
 
 For example, in `fs-10` a wafer rests on compliant pins. Four vacuum
 zones can pull the wafer down. The program predicts contact counts, peak
@@ -89,6 +102,7 @@ have no effect on model inputs or scoring. Each task carries the same weight.
 | [metadata/reference_times.json](metadata/reference_times.json) | Frozen reference seconds by task ID |
 | [eval.yaml](eval.yaml) | Machine-readable description of this evaluation protocol |
 | [@EVALUATION_ZIP@](@EVALUATION_ZIP@) | A/B inputs, numerical targets and grading specifications |
+| `assets/*.png` | Benchmark coverage, model scores and output-token figures |
 | [SHA256SUMS](SHA256SUMS) | Checksums of every other dataset file |
 
 ## Evaluation
@@ -120,7 +134,7 @@ foresight grade --data . --task fs-10 --submission ../solve.py --out ../runs/fs-
 ```
 
 The CLI verification above checks the pinned evaluation ZIP only.
-For the entire eight-file catalog, install the matching code repository's
+For the complete catalog, install the matching code repository's
 `tools/hf/requirements.txt` dependencies. In the code repository run
 `python tools/hf/catalog.py verify --output ../huggingface`, substituting
 the path to this dataset directory if needed. This checks prompts, Parquet,

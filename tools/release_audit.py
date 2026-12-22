@@ -1,9 +1,12 @@
 """Local checks for candidate paths, text and Git commits. Never print matched text."""
 from pathlib import Path, PurePosixPath
+import hashlib
+import json
 import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
+FIGURES = json.loads((ROOT / "tools/hf/figures.json").read_bytes())
 RULES = {
     "private key": r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----",
     "provider credential": r"\b(?:sk-[\w-]{20,}|gh[pousr]_\w{30,}|github_pat_\w{40,}|hf_\w{28,}|AKIA[A-Z0-9]{16}|AIza[\w-]{30,})",
@@ -17,7 +20,12 @@ RULES = {
 PATTERNS = {k: re.compile(v) for k, v in RULES.items()}
 
 
-def scan(name, data):
+def scan(name, data, *, source_path=None):
+    expected = FIGURES.get(source_path or name)
+    if expected is not None:
+        if hashlib.sha256(data).hexdigest() != expected:
+            raise ValueError(f"Unexpected figure contents: {name}")
+        return
     if b"\x00" in data:
         raise ValueError(f"Unexpected binary file in text set: {name}")
     text = data.decode("utf-8")
@@ -62,7 +70,7 @@ def audit_git(expected):
         mode, oid, stage = meta.decode().split()
         if stage != "0" or mode not in ("100644", "100755"):
             raise ValueError("Review index conflicts or indirect files")
-        scan("index/" + raw.decode(), git("cat-file", "blob", oid))
+        scan("index/" + raw.decode(), git("cat-file", "blob", oid), source_path=raw.decode())
         seen.add(oid)
     for commit in commits:
         scan("commit " + commit[:10], git("cat-file", "commit", commit))
@@ -76,7 +84,7 @@ def audit_git(expected):
             if kind != "blob" or mode not in ("100644", "100755"):
                 raise ValueError(f"Unexpected Git entry at {commit[:10]} / {name}")
             if oid not in seen:
-                scan(commit[:10] + "/" + name, git("cat-file", "blob", oid))
+                scan(commit[:10] + "/" + name, git("cat-file", "blob", oid), source_path=name)
                 seen.add(oid)
     print(f"Scanned {len(commits)} reachable or reflog commits and {len(seen)} distinct Git blobs.")
 

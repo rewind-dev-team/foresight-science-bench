@@ -80,11 +80,12 @@ python tools/hf/catalog.py verify --output ../huggingface
 
 The output contains the [dataset card template](../tools/hf/dataset_card.md.in)
 rendered as README.md, the default Parquet test split, prompts, metadata,
-frozen reference times, `eval.yaml`, the evaluation ZIP and SHA256SUMS.
+frozen reference times, `eval.yaml`, the evaluation ZIP, three figures and SHA256SUMS.
 The CLI pins the evaluation ZIP using its own manifest. Keep the code and
-dataset versions aligned. The eight-file allowlist excludes the reference ZIP.
+dataset versions aligned. The reference ZIP is distributed separately.
 
-Verification checks the eight dataset files even in a Git or Hub download.
+Verification checks the dataset files and figures even in a Git or Hub download.
+It also accepts the original 1.0.0 distribution with its eight files and original card.
 It ignores Git internals, the top-level `.gitattributes`, the Hub cache's
 `CACHEDIR.TAG`, `.gitignore` and its lock, and matching `.metadata` and `.lock` files under
 `.cache/huggingface/download/`. A cache entry cannot replace a required
