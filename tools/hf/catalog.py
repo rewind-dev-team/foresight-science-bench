@@ -41,6 +41,8 @@ ORIGINAL_FILES = {EVALUATION_ZIP, "README.md", "task_cards.parquet", "prompts.js
 FILES = ORIGINAL_FILES | FIGURES.keys()
 # The first 1.0.0 distribution has the same tasks and predates the illustrated card.
 ORIGINAL_CARD_SHA256 = "ada999de9b0d3025693dfb9c2e0915058f99fa548e063eac680815b4c6e866b2"
+# The illustrated 1.0.0 catalog predates the license declaration.
+PRE_LICENSE_CARD_SHA256 = "68d9f1ffe9f4efc89a10da6285624db60f97fee2117331d288e9de19c513772d"
 
 
 def require(test, reason):
@@ -256,7 +258,8 @@ def verify(folder, source, rows, *, strict=True):
             "Evaluation configuration mismatch")
     card = (folder / "README.md").read_text(encoding="utf-8")
     if names == FILES:
-        require(card == description(rows), "Dataset card mismatch")
+        require(card == description(rows) or digest(folder / "README.md") == PRE_LICENSE_CARD_SHA256,
+                "Dataset card mismatch")
         for name, expected in FIGURES.items():
             require(digest(folder / name) == expected, f"Figure mismatch: {name}")
     header = yaml.safe_load(card.split("---\n", 2)[1])

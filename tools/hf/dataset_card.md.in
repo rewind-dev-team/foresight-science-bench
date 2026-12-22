@@ -1,5 +1,6 @@
 ---
 pretty_name: Foresight-Science-Bench (FSB)
+license: cc-by-4.0
 language:
 - en
 size_categories:
@@ -213,10 +214,11 @@ tokenizer and output budget.
 
 ## License and citation
 
-Release approval, licensing and final attribution are pending. This
-package grants no redistribution permission. For internal review,
-identify the dataset as **Foresight Science @VERSION@** and record the
-checksum of the Parquet file.
+The FSB dataset is licensed under [Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/). This covers the task prompts, metadata, example data, A/B inputs, numerical answers and grading specifications in the evaluation archive and dataset files.
+
+When sharing or adapting the dataset, credit the **Rewind Science Team**, link to [Foresight-Science-Bench](https://huggingface.co/datasets/RewindScience/Foresight-Science) and [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and indicate any changes.
+
+The [evaluation code](https://github.com/rewind-dev-team/foresight-science-bench) is licensed under the [Apache License 2.0](https://github.com/rewind-dev-team/foresight-science-bench/blob/main/LICENSE). The reference programs are private and excluded from both licenses. Rewind Science reserves all rights to its logo and branded artwork, including the cover. Third-party materials retain their own license terms.
 
 ## Reporting a run
 

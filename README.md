@@ -92,6 +92,10 @@ If you use Foresight-Science-Bench, please cite the [GitHub repository](https://
 
 ## License
 
-Licensing and redistribution terms are pending. See [LICENSE](LICENSE).
+The FSB code, including the model runner, grader and verification tools, is licensed under the [Apache License 2.0](LICENSE).
+
+The [FSB dataset](https://huggingface.co/datasets/RewindScience/Foresight-Science) is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It includes the task prompts, metadata, example data, A/B inputs, numerical answers and grading specifications. Anyone who downloads the evaluation ZIP can read the answers. For blind evaluation, give the model only the prompt and keep the ZIP on the grading machine.
+
+The reference programs are private and excluded from both licenses. Rewind Science reserves all rights to its logo and branded artwork, including the cover. Third-party materials retain their own license terms.
 
 Contact the Rewind Science Team at [research@rewind-science.com](mailto:research@rewind-science.com).
