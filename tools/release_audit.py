@@ -7,6 +7,10 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 FIGURES = json.loads((ROOT / "tools/hf/figures.json").read_bytes())
+SOURCE_FIGURES = {
+    **FIGURES,
+    "assets/foresight-science-banner.webp": "4b108213940c3e5d1c060672cbe52192942ee638dc2e8a38aea4fe69e4fec18f",
+}
 RULES = {
     "private key": r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----",
     "provider credential": r"\b(?:sk-[\w-]{20,}|gh[pousr]_\w{30,}|github_pat_\w{40,}|hf_\w{28,}|AKIA[A-Z0-9]{16}|AIza[\w-]{30,})",
@@ -23,7 +27,7 @@ PUBLIC_CONTACT_FILES = {"README.md", "CITATION.cff", "tools/release_audit.py"}
 
 
 def scan(name, data, *, source_path=None):
-    expected = FIGURES.get(source_path or name)
+    expected = SOURCE_FIGURES.get(source_path or name)
     if expected is not None:
         if hashlib.sha256(data).hexdigest() != expected:
             raise ValueError(f"Unexpected figure contents: {name}")

@@ -13,6 +13,7 @@ README.md
 RELEASE.md
 SECURITY.md
 assets/benchmark-overview.png
+assets/foresight-science-banner.webp
 assets/model-results.png
 assets/output-tokens.png
 configs/default.toml
