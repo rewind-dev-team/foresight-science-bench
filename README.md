@@ -1,18 +1,20 @@
-# Foresight-Science-Bench
+# Foresight-Science-Bench (SFB)
 
-[Dataset](https://huggingface.co/datasets/RewindScience/Foresight-Science) · [Research blog](https://rewind-science.com/blog) · [Quick start](docs/QUICKSTART.md)
+[Dataset](https://huggingface.co/datasets/RewindScience/Foresight-Science) · [Blog](https://rewind-science.com/blog) · [Quick start](docs/QUICKSTART.md)
 
-Foresight-Science-Bench measures one-shot scientific modeling. Given a task prompt, a model writes one Python program to predict numerical results for two independent studies. The evaluator runs the same program on each study’s inputs. A task passes when both runs meet the accuracy, runtime and feasibility requirements.
+Foresight-Science-Bench (SFB) is a benchmark for predicting scientific outcomes in a single attempt. Each task specifies a scientific system, the available observations and the quantities of interest, and a language model writes one Python program to predict those quantities. The grader compares the predictions with reference values on two independent hidden datasets, and both runs must meet the accuracy, time and feasibility requirements to pass.
 
-The benchmark contains **50 tasks across 7 scientific domains and 31 subdomains**. The 100 studies contain 7,884,970 input values and 97,400 target values. Rewind Science maintains the evaluation code in this repository. Version 1.0.0 requires Python 3.11 or later.
+SFB has 50 tasks across 7 scientific domains and 31 subdomains. They range from estimating the amounts of four analytes in a sample using overlapping detector signals to forecasting glacier flow under five warming scenarios. The 100 datasets contain 7,884,970 input values and 97,400 target values.
 
-![Coverage of 50 tasks across seven domains and the two-study evaluation protocol.](./assets/benchmark-overview.png)
+<p align="center"><img src="assets/benchmark-overview.png" alt="The 50 tasks by domain and subdomain. A model submits one program, which must pass on both hidden datasets, A and B." width="900"></p>
 
 ## Results
 
-Across 16 models and 800 first submissions, **173 submissions passed both studies (21.6%)**. GPT-6.3 Astra led on both metrics with 26 of 50 tasks passed (52%) and a mean quality score of 0.7466. Pass@1 counts first submissions that pass both studies. Mean Q averages task quality on a 0–1 scale and includes partial credit.
+Sixteen language models each attempted all 50 tasks once, without tools or execution feedback. GPT-6.3 Astra solved the most tasks (26 of 50, or 52%), and half of the models solved fewer than five.
 
-![Pass@1 and mean task quality for 16 models, each evaluated on all 50 tasks.](./assets/model-results.png)
+<p align="center"><img src="assets/model-results.png" alt="Sixteen models ranked by Pass@1, with Mean Q on the right. GPT-6.3 Astra leads on both measures at 52% and 0.7466." width="820"></p>
+
+Pass@1 is the fraction of tasks solved on the first submission. Across all 16 models, 173 of 800 submissions passed (21.6%). Mean Q averages task scores on a scale from 0 to 1 and gives partial credit for individual outputs. For each output, the grader uses the largest error relative to its tolerance across both datasets. See the [scoring rules](docs/METRICS.md) for the full calculation.
 
 <details>
 <summary>Scores by model</summary>
@@ -38,68 +40,41 @@ Across 16 models and 800 first submissions, **173 submissions passed both studie
 
 </details>
 
-### Output tokens
+Mean output length varied by a factor of 19 across the 16 models. GPT-6.2 Astra averaged 6,307 output tokens per task and solved 24 tasks. Gemini 4 Carbon averaged 121,972 and solved 17.
 
-GPT-6.2 Astra passed 24 of 50 tasks with an average of 6,307 output tokens per task. Gemini 4 Carbon averaged 121,972 output tokens per task and passed 17. The averages include all 50 first submissions for each model.
-
-![Mean output tokens per task and Pass@1 for 16 models, sorted by mean output length.](./assets/output-tokens.png)
-
-## Evaluation protocol
-
-The model receives the task prompt once, with no tools, study data or execution feedback. At runtime its program can fit parameters or select a method using the inputs for the current study. The grader checks the shape, numerical accuracy and task-specific feasibility of each output. Each study has a wall-clock limit of 25 times the task’s frozen combined A+B reference runtime.
-
-## Example task
-
-In **fs-10**, a wafer rests on 24 compliant pins arranged in two rings. Four vacuum zones apply loads to the wafer. For each service case, the solver predicts the number of pins in contact, peak lift-off and the total reaction force in each quadrant. The grader checks the predictions against the reference arrays and tests force balance.
+<p align="center"><img src="assets/output-tokens.png" alt="Mean output tokens per task and Pass@1 for each model, averaged over all 50 tasks and ordered by output length." width="820"></p>
 
 ## Run the benchmark
 
-From this directory, inspect the CLI and run the offline tests.
+The 50 tasks are available on [Hugging Face](https://huggingface.co/datasets/RewindScience/Foresight-Science) with their prompts, test inputs, reference values and grading specifications. The model sees only the prompt. The evaluator runs each submission in a fresh container with two CPUs and 4 GiB of memory, once on dataset A and once on dataset B. Each run has a time limit of 25 times the reference program’s combined runtime on A and B.
+
+The [quick start](docs/QUICKSTART.md) covers installation of the Python 3.11+ CLI and the Docker image. With the Hugging Face CLI installed and access to the dataset, run these commands from the repository root to grade a program on the cortical network task (`fs-09`).
 
 ```sh
-python -m foresight_science --help
-python -m unittest discover -s tests -v
-```
-
-With the matching CLI installed, run `python tests/acceptance.py --source ../huggingface`
-from this directory to check the extracted dataset and mock API requests
-without Docker, API keys or reference programs.
-
-For grading, follow the [installation guide](docs/QUICKSTART.md) to install
-the CLI and build the Linux container. Extract the matching Hugging Face
-dataset into `../huggingface`. Leave its evaluation ZIP intact. It includes
-the test inputs and targets. Keep them out of the model context.
-
-```sh
+hf download RewindScience/Foresight-Science foresight-science-1.0.0-evaluation.zip --repo-type dataset --local-dir ../huggingface
 foresight download --source ../huggingface
 foresight verify
-foresight grade --task fs-09 --submission examples/zeros.py
+foresight grade --task fs-09 --submission path/to/solve.py
 ```
 
-The example deliberately returns inaccurate arrays. Expect exit code 1.
-To test a model, review the [provider configuration](docs/EVALUATION.md)
-and its API costs before sending requests.
-
-## Dataset verification
-
-- `foresight verify` checks the cached evaluation ZIP and its members.
-  Add `--data ../huggingface` to check that archive directly in the extracted dataset.
-  It does not validate the neighboring JSONL, metadata or Parquet files.
-- To verify the whole dataset, run the following from the source root
-  with the dataset in the sibling directory. This checks the release files against the source catalog and scoring rules. Known Git and Hub
-  download metadata are allowed. Add `--strict` to reject download extras
-  when checking a clean distribution directory.
+To evaluate a model on all 50 tasks, set `MODEL` and `PROVIDER` and configure the corresponding [API credentials](docs/EVALUATION.md#model-connections). The following command requests one submission per task and grades each submission on both datasets.
 
 ```sh
-python -m pip install -r tools/hf/requirements.txt
-python tools/hf/catalog.py verify --output ../huggingface
+foresight evaluate --model "$MODEL" --provider "$PROVIDER"
 ```
 
-## Documentation
+See the [dataset card](https://huggingface.co/datasets/RewindScience/Foresight-Science) for task descriptions and the [evaluation protocol](docs/METHODOLOGY.md) for reporting results.
 
-- [Task format and integrity](docs/DATA_CONSTRUCTION.md) and [catalog setup](docs/DATASET.md)
-- [Protocol](docs/METHODOLOGY.md), [metrics](docs/METRICS.md) and [limitations](docs/LIMITATIONS.md)
-- [Integration tests](docs/ACCEPTANCE.md) and [packaging](docs/RELEASE.md)
-- [Contributing](CONTRIBUTING.md), [security](SECURITY.md) and [citation](CITATION.cff)
+## What this repository is for
+
+This repository contains the model runner, the grader and the checks used to validate the benchmark. Use the [issue forms](https://github.com/rewind-dev-team/foresight-science-bench/issues/new/choose) to report problems or propose changes.
+
+- **Task corrections.** Include the task ID, the affected quantity and a small example of the expected scientific behavior.
+- **Evaluation bugs.** Include the software versions, a minimal command and the observed result.
+- **New tasks.** Describe the scientific problem, the quantities to predict and how the predictions would be validated.
+
+See the [contribution guide](CONTRIBUTING.md) for pull requests and the [security policy](SECURITY.md) for private reports.
+
+## License
 
 Licensing and redistribution terms are pending. See [LICENSE](LICENSE).
