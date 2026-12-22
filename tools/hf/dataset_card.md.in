@@ -30,8 +30,6 @@ configs:
 
 Foresight-Science-Bench (FSB) tests whether language models can predict scientific outcomes in a single attempt. It covers **50 tasks across 7 scientific domains and 31 subdomains**.
 
-In [fs-10](./tasks/fs-10.md), for example, a wafer rests on 24 compliant pins under four vacuum zones. The model must predict how many pins are in contact, the peak lift-off and the reaction force in each quadrant.
-
 For each task, the model sees only the prompt and submits one Python program without using tools or receiving execution feedback. The evaluator runs the same program on two independent studies, A and B. Each run must meet the accuracy, runtime and feasibility requirements for the task to pass.
 
 ![Coverage of 50 tasks across seven domains and the two-study evaluation protocol.](./assets/benchmark-overview.png)
