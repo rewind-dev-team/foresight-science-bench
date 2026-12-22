@@ -125,9 +125,11 @@ and B in fresh directories under separate unprivileged users. Use a
 dedicated, isolated grading machine for untrusted code. Avoid parallel
 grading on the same machine when comparing execution times.
 
-`--out` must point to a new directory. The default is a unique run under
-`runs/`. The directory can contain generated code and diagnostics. Keep
-it private until reviewed.
+`--out` normally points to a new directory. The default is a unique run under
+`runs/`. Use `foresight evaluate --resume --out RUN` to resume an existing
+incomplete evaluation with matching generation settings. Saved submissions
+and scores are checked before reuse. The directory can contain generated
+code and diagnostics. Keep it private until reviewed.
 
 | File | Meaning |
 |---|---|
@@ -157,8 +159,10 @@ unsupported phases and malformed blocks invalidate the run.
 
 Connection and container failures, malformed responses, or a mismatch
 between the frozen program and the verifier's empty-submission status
-leave an incomplete run with no aggregate score. The CLI never retries
-automatically. An explicit API error in a successful HTTP response also
+leave an incomplete run with no aggregate score if unresolved. The CLI retries
+transient HTTP/network failures up to three times by default (`--retries 0`
+disables retries), with exponential backoff (`--retry-backoff`, default 2 seconds).
+An explicit API error in a successful HTTP response also
 leaves the run incomplete, even when the selected answer contains partial
 code.
 The evaluator checks nested output items, messages and content blocks

@@ -1,8 +1,10 @@
 """Single-turn HTTP clients. Only the text of instruction.md leaves the host."""
 import hashlib
 import json
+import math
 import os
 import re
+import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -13,6 +15,9 @@ ENDPOINTS = {
     "anthropic": ("ANTHROPIC", "https://api.anthropic.com/v1"),
     "gemini": ("GEMINI", "https://generativelanguage.googleapis.com/v1beta"),
 }
+
+RETRYABLE_HTTP_CODES = frozenset({408, 409, 429, 500, 502, 503, 504})
+MAX_RETRY_DELAY = 60.0
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -310,20 +315,62 @@ def output_count(provider, usage):
     return value if type(value) is int and value >= 0 else None
 
 
-def generate(provider, model, prompt, tokens, effort, timeout, temperature=None):
+def _retry_delay(attempt, base_backoff, exc=None):
+    if isinstance(exc, HTTPError) and exc.headers is not None:
+        try:
+            retry_after = float(exc.headers.get("Retry-After", ""))
+        except (TypeError, ValueError):
+            pass
+        else:
+            if math.isfinite(retry_after) and retry_after >= 0:
+                return min(MAX_RETRY_DELAY, retry_after)
+    try:
+        return min(MAX_RETRY_DELAY, math.ldexp(base_backoff, attempt))
+    except OverflowError:
+        return MAX_RETRY_DELAY
+
+
+def validate_retry_options(retries, retry_backoff):
+    if type(retries) is not int or retries < 0:
+        raise ValueError("Expected a nonnegative integer for retries")
+    if type(retry_backoff) in (int, float):
+        try:
+            delay = float(retry_backoff)
+        except OverflowError:
+            pass
+        else:
+            if math.isfinite(delay) and delay >= 0:
+                return delay
+    raise ValueError("Expected a nonnegative finite retry_backoff")
+
+
+def generate(provider, model, prompt, tokens, effort, timeout, temperature=None,
+             retries=0, retry_backoff=2.0):
+    retry_backoff = validate_retry_options(retries, retry_backoff)
     url, headers, body = request_parts(provider, model, prompt, tokens, effort, temperature)
     encoded = encode_body(body)
     req = Request(url, encoded, headers)
+    for attempt in range(retries + 1):
+        try:
+            with build_opener(NoRedirect()).open(req, timeout=timeout) as response:
+                data = json.load(response)
+            break
+        except HTTPError as exc:
+            exc.close()
+            if exc.code not in RETRYABLE_HTTP_CODES or attempt == retries:
+                raise RuntimeError(f"Model endpoint returned HTTP {exc.code}") from None
+            time.sleep(_retry_delay(attempt, retry_backoff, exc))
+        except (URLError, TimeoutError, OSError):
+            if attempt == retries:
+                raise RuntimeError("Model endpoint connection failed") from None
+            time.sleep(_retry_delay(attempt, retry_backoff))
+        except (ValueError, KeyError, TypeError, IndexError):
+            raise RuntimeError("Unexpected model response format") from None
     try:
-        with build_opener(NoRedirect()).open(req, timeout=timeout) as response:
-            code, meta = parse(provider, json.load(response))
-            _require_response(valid_model(meta["returned_model"]))
-            meta["request_body_sha256"] = hashlib.sha256(encoded).hexdigest()
-            meta["request_sha256"] = request_digest(provider, model, meta["request_body_sha256"])
-            return code, meta
-    except HTTPError as exc:
-        raise RuntimeError(f"Model endpoint returned HTTP {exc.code}") from None
-    except (URLError, TimeoutError, OSError):
-        raise RuntimeError("Model endpoint connection failed") from None
+        code, meta = parse(provider, data)
+        _require_response(valid_model(meta["returned_model"]))
+        meta["request_body_sha256"] = hashlib.sha256(encoded).hexdigest()
+        meta["request_sha256"] = request_digest(provider, model, meta["request_body_sha256"])
+        return code, meta
     except (ValueError, KeyError, TypeError, IndexError):
         raise RuntimeError("Unexpected model response format") from None

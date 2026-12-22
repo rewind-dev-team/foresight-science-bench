@@ -184,7 +184,7 @@ def run(directory, image, full, docker=False):
         for route, model in (("openai", "failure"), ("openai", "service-error"),
                              ("responses", "nested-error")):
             cli("evaluate", "--provider", route, "--model", model, "--task", task_id,
-                "--out", model, expect=2)
+                "--out", model, "--retries", "0", expect=2)
             bad = json.loads((Path(tmp) / model / "summary.json").read_bytes())
             check(not bad["complete"] and bad["scored"] == 0 and "metrics" not in bad, bad)
         check(len(requests) == 8, requests)

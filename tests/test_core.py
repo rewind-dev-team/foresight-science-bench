@@ -5,17 +5,105 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
+from urllib.error import HTTPError, URLError
 
 from foresight_science import verifier as g
 from foresight_science.cli import generation_options, parser
 from foresight_science.dataset import MANIFEST, REFS, download, task_ids
 from foresight_science.metrics import efficiency, quality, score, summarize
 from foresight_science.grader import grade
-from foresight_science.providers import parse, request_parts
+from foresight_science.providers import _retry_delay, generate, parse, request_parts
 
 
 class Tests(unittest.TestCase):
+    def test_thread_limits(self):
+        keys = ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS",
+                "NUMEXPR_NUM_THREADS", "VECLIB_MAXIMUM_THREADS")
+        dockerfile = (Path(__file__).resolve().parents[1] / "docker/Dockerfile").read_text(encoding="utf-8")
+        for key in keys:
+            self.assertIn(key + "=2", dockerfile)
+        with (tempfile.TemporaryDirectory() as tmp,
+              patch.object(g, "RUN_ROOT", tmp), patch.object(g, "CASES_DIR", tmp),
+              patch.dict("sys.modules", resource=Mock()),
+              patch.object(g.os, "chown", create=True), patch.object(g.os, "chmod"),
+              patch.object(g, "kill_uid", return_value=True), patch.object(g, "purge_shm"),
+              patch.object(g.subprocess, "Popen") as popen,
+              patch.dict(os.environ, {key: "99" for key in keys})):
+            (Path(tmp) / "A.npz").write_bytes(b"input")
+            popen.return_value.wait.return_value = 1
+            g.run_case("A", 0, b"pass", 10)
+            env = popen.call_args.kwargs["env"]
+            self.assertEqual({key: env[key] for key in keys}, dict.fromkeys(keys, "2"))
+
+    def test_transient_retries(self):
+        def http_error(code, headers=None):
+            return HTTPError("https://example.org", code, "failure", headers, None)
+
+        reply = dict(model="mock", choices=[dict(message=dict(content="pass"), finish_reason="stop")])
+        for errors, sleeps in (([http_error(429, {"Retry-After": "0"}), http_error(503)], [0, 4]),
+                               ([URLError("connection"), TimeoutError(), OSError()], [2, 4, 8])):
+            with (self.subTest(errors=errors), patch.dict(os.environ, {"OPENAI_API_KEY": "dummy"}, clear=True),
+                  patch("foresight_science.providers.build_opener") as opener,
+                  patch("foresight_science.providers.time.sleep") as sleep):
+                send = opener.return_value.open
+                response = send.return_value
+                response.__enter__.return_value.read.return_value = json.dumps(reply)
+                send.side_effect = [*errors, response]
+                code, meta = generate("openai", "mock", "task", 256, None, 10, retries=3)
+                self.assertEqual(code, b"pass")
+                self.assertEqual(meta["returned_model"], "mock")
+                self.assertEqual(send.call_count, len(errors) + 1)
+                self.assertEqual(sleep.call_args_list, [call(delay) for delay in sleeps])
+
+    def test_retry_failure_policies(self):
+        for status, expected_calls in ((503, 3), (400, 1), (401, 1), (403, 1), (404, 1), (422, 1)):
+            with (self.subTest(status=status), patch.dict(os.environ, {"OPENAI_API_KEY": "dummy"}, clear=True),
+                  patch("foresight_science.providers.build_opener") as opener,
+                  patch("foresight_science.providers.time.sleep") as sleep):
+                send = opener.return_value.open
+                send.side_effect = HTTPError("https://example.org", status, "failure", None, None)
+                with self.assertRaisesRegex(RuntimeError, f"Model endpoint returned HTTP {status}"):
+                    generate("openai", "mock", "task", 256, None, 10, retries=2)
+                self.assertEqual(send.call_count, expected_calls)
+                self.assertEqual(sleep.call_count, expected_calls - 1)
+        for body, message in ((json.dumps({"error": {"message": "failure"}}), "Provider returned an API error"),
+                              ("not json", "Unexpected model response format")):
+            with (patch.dict(os.environ, {"OPENAI_API_KEY": "dummy"}, clear=True),
+                  patch("foresight_science.providers.build_opener") as opener,
+                  patch("foresight_science.providers.time.sleep") as sleep):
+                send = opener.return_value.open
+                send.return_value.__enter__.return_value.read.return_value = body
+                with self.assertRaisesRegex(RuntimeError, message):
+                    generate("openai", "mock", "task", 256, None, 10, retries=3)
+                send.assert_called_once()
+                sleep.assert_not_called()
+
+    def test_retry_delays_and_validation(self):
+        self.assertEqual(_retry_delay(10000, 2), 60)
+        self.assertEqual(_retry_delay(10000, 0), 0)
+        for header, expected in (("10000", 60), ("nan", 4), ("inf", 4), ("-1", 4), ("invalid", 4)):
+            with HTTPError("https://example.org", 429, "failure", {"Retry-After": header}, None) as exc:
+                self.assertEqual(_retry_delay(1, 2, exc), expected)
+        for key, values in (("retries", (-1, True, 1.5, "2")),
+                            ("retry_backoff", (-1, True, math.nan, math.inf, "2", 10**400))):
+            for value in values:
+                with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                    generate("openai", "mock", "task", 256, None, 10, **{key: value})
+        for value in ("-1", "nan", "inf"):
+            args = parser().parse_args(["evaluate", "--model", "mock", "--retry-backoff", value])
+            with self.assertRaises(ValueError):
+                generation_options(args)
+        args = parser().parse_args(["evaluate", "--model", "mock"])
+        generation_options(args)
+        self.assertEqual((args.retries, args.retry_backoff), (3, 2.0))
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "settings.toml"
+            for entry in ("retries=true", "retries=-1", "retries=1.5", "retry_backoff=inf", "retry_backoff=true"):
+                config.write_text('model="mock"\n' + entry, encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    generation_options(parser().parse_args(["evaluate", "--config", str(config)]))
+
     def test_catalog(self):
         self.assertEqual(len(task_ids()), 50)
         self.assertEqual(len(MANIFEST["bundles"]["evaluation"]["files"]), 350)

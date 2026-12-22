@@ -30,6 +30,7 @@ RUN_ROOT = "/var/foresight-replay"
 PYTHON = "/usr/local/bin/python3"
 
 MAX_SOURCE_BYTES = 1 << 20          # 1 MiB of Python source
+THREAD_LIMIT = "2"
 MAX_OUTPUT_BYTES = 256 << 20        # 256 MiB OUTPUT.npz
 MAX_FILE_BYTES = 512 << 20          # RLIMIT_FSIZE for the submitted program
 MAX_LOG_TAIL = 4000
@@ -193,6 +194,11 @@ def run_case(case, idx, source, timeout_s):
         "TMPDIR": os.path.join(rundir, "tmp"),
         "LANG": "C.UTF-8",
         "LC_ALL": "C.UTF-8",
+        "OPENBLAS_NUM_THREADS": THREAD_LIMIT,
+        "OMP_NUM_THREADS": THREAD_LIMIT,
+        "MKL_NUM_THREADS": THREAD_LIMIT,
+        "NUMEXPR_NUM_THREADS": THREAD_LIMIT,
+        "VECLIB_MAXIMUM_THREADS": THREAD_LIMIT,
     }
 
     def demote():

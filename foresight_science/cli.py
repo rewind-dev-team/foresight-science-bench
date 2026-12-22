@@ -13,13 +13,20 @@ from . import __version__
 from .dataset import MANIFEST, REFS, archive, download
 from .evaluator import run
 from .grader import IMAGE
-from .providers import ENDPOINTS, valid_model
+from .providers import ENDPOINTS, valid_model, validate_retry_options
 
 
 def positive(value):
     n = int(value)
     if n <= 0:
         raise argparse.ArgumentTypeError("expected a positive integer")
+    return n
+
+
+def nonnegative_int(value):
+    n = int(value)
+    if n < 0:
+        raise argparse.ArgumentTypeError("expected a nonnegative integer")
     return n
 
 
@@ -56,24 +63,42 @@ def parser():
             c.add_argument("--max-tokens", type=positive)
             c.add_argument("--temperature", type=float, help="explicit request setting if supported")
             c.add_argument("--request-timeout", type=positive)
+            c.add_argument("--retries", type=nonnegative_int,
+                           help="retries on transient HTTP/network errors (default: 3)")
+            c.add_argument("--retry-backoff", type=float,
+                           help="base seconds for exponential retry backoff (default: 2.0)")
+            c.add_argument("--resume", action="store_true",
+                           help="resume an incomplete run in --out without re-running completed tasks")
     return p
 
 
 def generation_options(args):
     defaults = {"model": None, "provider": "openai", "workers": 1, "effort": None,
-                "max_tokens": 32000, "request_timeout": 1800, "temperature": None}
+                "max_tokens": 32000, "request_timeout": 1800, "temperature": None,
+                "retries": 3, "retry_backoff": 2.0}
+    if getattr(args, "resume", False):
+        if args.out is None or not (args.out / "run.json").is_file():
+            raise ValueError("--resume requires --out pointing to an existing run directory with run.json")
+        existing = json.loads((args.out / "run.json").read_bytes())
+        if not isinstance(existing, dict) or existing.get("command") != "evaluate" or existing.get("version") != __version__:
+            raise ValueError("Expected a current evaluate run for --resume")
+        for key in defaults:
+            saved_key = "max_output_tokens" if key == "max_tokens" else key
+            if saved_key in existing:
+                defaults[key] = existing[saved_key]
     if args.config:
         supplied = tomllib.loads(args.config.read_text(encoding="utf-8"))
         if set(supplied) - set(defaults):
             raise ValueError("Unknown configuration key")
         defaults.update(supplied)
     for key, val in defaults.items():
-        if getattr(args, key) is None:
+        if getattr(args, key, None) is None:
             setattr(args, key, val)
     for key in ("workers", "max_tokens", "request_timeout"):
         val = getattr(args, key)
         if type(val) is not int or val < 1:
             raise ValueError(f"Expected a positive integer for {key}")
+    args.retry_backoff = validate_retry_options(args.retries, args.retry_backoff)
     if not isinstance(args.provider, str) or args.provider not in ENDPOINTS:
         raise ValueError("Invalid provider")
     if not valid_model(args.model):

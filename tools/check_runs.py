@@ -1,6 +1,5 @@
 """Offline consistency check for full evaluations. No provider calls or code execution."""
 import argparse
-from datetime import datetime, timedelta
 import json
 import math
 from pathlib import Path
@@ -11,6 +10,7 @@ sys.path.insert(0, str(ROOT))
 
 from foresight_science import __version__
 from foresight_science.dataset import MANIFEST, REFS, archive, read_file, sha
+from foresight_science.evaluator import check_concurrency, same_json, utc
 from foresight_science.metrics import over_budget_tasks, score, summarize
 from foresight_science.verifier import MAX_SOURCE_BYTES
 from foresight_science.providers import (encode_body, finish_for_scoring, output_count, payload,
@@ -26,37 +26,6 @@ def load(path):
     return json.loads(path.read_bytes())
 
 
-def same_json(left, right):
-    """Compare saved JSON with recomputed values without coercing booleans to numbers."""
-    if type(left) is not type(right):
-        return False
-    if isinstance(left, dict):
-        return left.keys() == right.keys() and all(same_json(v, right[k]) for k, v in left.items())
-    if isinstance(left, list):
-        return len(left) == len(right) and all(same_json(a, b) for a, b in zip(left, right))
-    return left == right
-
-
-def check_concurrency(intervals, workers):
-    # Half-open intervals allow a worker to finish and start at the same instant.
-    events = []
-    for start, end in intervals:
-        if start < end:
-            events.extend(((start, 1), (end, -1)))
-    active = 0
-    for _, change in sorted(events):
-        active += change
-        require(active <= workers, "Concurrent requests exceed workers")
-
-
-def utc(record, key):
-    raw = record.get(key)
-    require(isinstance(raw, str), f"Missing time: {key}")
-    instant = datetime.fromisoformat(raw)
-    require(instant.utcoffset() == timedelta(0), f"Expected UTC: {key}")
-    return instant
-
-
 def settings(config):
     require(config["version"] == __version__ and config["command"] == "evaluate"
             and config["evaluation_sha256"] == MANIFEST["bundles"]["evaluation"]["sha256"]
@@ -64,6 +33,8 @@ def settings(config):
     require(valid_model(config.get("model")), "Invalid requested model ID")
     for key in ("workers", "request_timeout"):
         require(type(config.get(key)) is int and config[key] > 0, f"Invalid {key}")
+    if "retries" in config:
+        require(type(config["retries"]) is int and config["retries"] >= 0, "Invalid retries")
     tokens, temp = config["max_output_tokens"], config["temperature"]
     require(type(tokens) is int and tokens > 0 and config["image"], "Missing image or token cap")
     require(temp is None or (type(temp) in (int, float) and math.isfinite(temp) and temp >= 0),

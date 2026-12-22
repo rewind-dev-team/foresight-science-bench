@@ -7,12 +7,157 @@ from unittest.mock import patch
 
 from foresight_science.cli import parser, generation_options
 from foresight_science.dataset import REFS, sha
-from foresight_science.evaluator import run, save
-from foresight_science.providers import ENDPOINTS, encode_body, generate, request_digest, request_parts
+from foresight_science.evaluator import run, save, save_bytes
+from foresight_science.metrics import score
+from foresight_science.providers import ENDPOINTS, encode_body, generate, payload, request_digest, request_parts
 from tools.check_runs import check, check_concurrency, same_json
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_resume_requires_existing_run(self):
+        with TemporaryDirectory() as tmp:
+            for tail in ([], ["--out", str(Path(tmp) / "missing")]):
+                args = parser().parse_args(["evaluate", "--resume", *tail])
+                with self.assertRaisesRegex(ValueError, "--resume requires --out"):
+                    generation_options(args)
+
+    def test_atomic_save_failure(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "record.json"
+            save_bytes(path, b"original")
+            with patch("foresight_science.evaluator.os.replace", side_effect=OSError("failed")):
+                with self.assertRaises(OSError):
+                    save_bytes(path, b"replacement")
+            self.assertEqual(path.read_bytes(), b"original")
+            self.assertEqual(list(Path(tmp).iterdir()), [path])
+
+    def test_resume_verified_checkpoints(self):
+        def read_file(bundle, name):
+            return b'{"shapes":{"x":[1]}}' if name.endswith("spec.json") else name.encode()
+
+        def grade(bundle, task, code, image, finish=None):
+            ref = REFS[task]
+            details = dict(status="submission is empty", task_id=task, reward=0, cases={},
+                           cases_required=["A", "B"], timeout_sec=25*ref, t_ref_s=ref)
+            return dict(task=task, image=image, code_sha256=sha(code), t_ref_s=ref, limit_s=25*ref,
+                        **score(details, ref, task=task, finish=finish, source_bytes=len(code)), details=details)
+
+        for count in (2, 50):
+            ids = sorted(REFS)[:count]
+            last_prompt = f"{ids[-1]}/instruction.md"
+            returned = "mock-version"
+            fail = True
+
+            def generate(provider, model, prompt, tokens, effort, timeout, temperature=None, **kwargs):
+                if fail and prompt == last_prompt:
+                    raise RuntimeError("Model endpoint returned HTTP 503")
+                body_hash = sha(encode_body(payload(provider, model, prompt, tokens, effort, temperature)[1]))
+                return b"", dict(returned_model=returned, finish="max_output_tokens", refusal=False,
+                                 usage={"output_tokens": 12}, request_body_sha256=body_hash,
+                                 request_sha256=request_digest(provider, model, body_hash))
+
+            with (self.subTest(count=count), TemporaryDirectory() as tmp,
+                  patch("foresight_science.evaluator.task_ids", side_effect=lambda task=None: [task] if task else ids),
+                  patch("foresight_science.evaluator.archive"),
+                  patch("foresight_science.evaluator.read_file", side_effect=read_file),
+                  patch("foresight_science.evaluator.image_id", return_value="image"),
+                  patch("foresight_science.evaluator.generate", side_effect=generate) as send,
+                  patch("foresight_science.evaluator.grade", side_effect=grade) as grading,
+                  patch("tools.check_runs.read_file", side_effect=read_file), patch("sys.stderr")):
+                folder = Path(tmp) / "run"
+
+                def options(*flags):
+                    args = parser().parse_args(["evaluate", "--out", str(folder), *flags])
+                    generation_options(args)
+                    return args
+
+                args = options("--model", "alias", "--provider", "responses", "--effort", "high",
+                               "--temperature", "0.5", "--max-tokens", "256", "--request-timeout", "20",
+                               "--retries", "0", "--retry-backoff", "1.5")
+                with self.assertRaisesRegex(RuntimeError, "Incomplete run"):
+                    run(args)
+                self.assertEqual(send.call_count, count)
+                self.assertEqual(grading.call_count, count - 1)
+                config = json.loads((folder / "run.json").read_bytes())
+                self.assertFalse(json.loads((folder / "summary.json").read_bytes())["complete"])
+                self.assertTrue((folder / "errors.jsonl").is_file())
+                send.reset_mock()
+                grading.reset_mock()
+                inherited = options("--resume")
+                for key in ("model", "provider", "effort", "temperature", "max_tokens", "workers",
+                            "request_timeout", "retries", "retry_backoff"):
+                    self.assertEqual(getattr(inherited, key), getattr(args, key))
+                if count == 2:
+                    for flags in (("--model", "wrong"), ("--temperature", "0"), ("--provider", "openai"),
+                                  ("--effort", "low"), ("--max-tokens", "512"), ("--task", ids[0])):
+                        with self.assertRaises(ValueError):
+                            run(options("--resume", *flags))
+                    settings = Path(tmp) / "settings.toml"
+                    settings.write_text('model="wrong"\nworkers=2\nretries=1\nretry_backoff=0', encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "model"):
+                        run(options("--resume", "--config", str(settings)))
+                    override = options("--resume", "--config", str(settings), "--model", "alias", "--retries", "2")
+                    self.assertEqual((override.model, override.workers, override.retries, override.retry_backoff),
+                                     ("alias", 2, 2, 0.0))
+                    first = folder / ids[0]
+                    for filename, data in (("solve.py", b"tampered"), ("submission.json", b"{}"),
+                                           ("score.json", b"{}"), ("details.json", b"{}")):
+                        path = first / filename
+                        original = path.read_bytes()
+                        path.write_bytes(data)
+                        with self.assertRaisesRegex(ValueError, "Invalid checkpoint"):
+                            run(options("--resume"))
+                        self.assertEqual(path.read_bytes(), data)
+                        path.write_bytes(original)
+                    meta_path = first / "submission.json"
+                    meta = json.loads(meta_path.read_bytes())
+                    for change in (dict(prompt_sha256="wrong"), dict(request_body_sha256="wrong"),
+                                   dict(request_sha256="wrong"), dict(finish="unknown"),
+                                   dict(refusal="false"), dict(returned_model=" "),
+                                   dict(finished_utc="2999-01-01T00:00:00Z")):
+                        save(meta_path, dict(meta, **change))
+                        with self.assertRaisesRegex(ValueError, "Invalid checkpoint"):
+                            run(options("--resume"))
+                    save(meta_path, meta)
+                    send.assert_not_called()
+                    grading.assert_not_called()
+                    # A response from a different model invalidates the entire resumed run.
+                    fail, returned = False, "other-version"
+                    with self.assertRaisesRegex(RuntimeError, "varying returned model"):
+                        run(options("--resume"))
+                    grading.assert_not_called()
+                    # Restore the incomplete checkpoint layout for the successful attempt.
+                    for name in ("solve.py", "submission.json"):
+                        (folder / ids[-1] / name).unlink()
+                    returned = "mock-version"
+                    send.reset_mock()
+                fail = False
+                report = run(options("--resume", "--workers", "2", "--retries", "1", "--request-timeout", "30"))
+                self.assertTrue(report["complete"])
+                self.assertEqual(report["scored"], count)
+                self.assertFalse((folder / "errors.jsonl").exists())
+                send.assert_called_once()
+                self.assertEqual(send.call_args.args[2], last_prompt)
+                self.assertEqual(send.call_args.kwargs["retries"], 1)
+                self.assertEqual(send.call_args.kwargs["retry_backoff"], 1.5)
+                grading.assert_called_once()
+                self.assertEqual(grading.call_args.args[1], ids[-1])
+                resumed = json.loads((folder / "run.json").read_bytes())
+                self.assertEqual(resumed["started_utc"], config["started_utc"])
+                self.assertEqual((resumed["workers"], resumed["retries"], resumed["request_timeout"]), (2, 1, 30))
+                if count == 50:
+                    self.assertEqual(check([folder], None)["runs"][0]["metrics"]["tasks"], 50)
+                else:
+                    # An interruption between details and score saves only needs grading.
+                    (folder / ids[0] / "score.json").unlink()
+                    (folder / "summary.json").unlink()
+                    send.reset_mock()
+                    grading.reset_mock()
+                    self.assertTrue(run(options("--resume"))["complete"])
+                    send.assert_not_called()
+                    grading.assert_called_once()
+                    self.assertEqual(grading.call_args.args[1], ids[0])
+
     def test_blind_generation_request(self):
         prompt = "Solve the supplied task."
         messages = [{"role": "user", "content": prompt}]
@@ -217,6 +362,10 @@ class EvidenceTests(unittest.TestCase):
                         save(config_path, dict(config, **{key: invalid}))
                         with self.assertRaisesRegex(ValueError, key):
                             check([folder], None)
+                for invalid in (-1, True, 1.5, "1", None):
+                    save(config_path, dict(config, retries=invalid))
+                    with self.assertRaisesRegex(ValueError, "retries"):
+                        check([folder], None)
                 save(config_path, dict(config, workers=1))
                 records = {}
                 for task in sorted(REFS)[:2]:
