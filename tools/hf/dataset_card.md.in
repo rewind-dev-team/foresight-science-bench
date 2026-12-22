@@ -36,13 +36,13 @@ For each task, the model sees only the prompt and submits one Python program wit
 
 ## Results
 
-Across 16 models and 800 first submissions, **173 submissions passed both studies (21.6%)**. GPT-6.3 Astra led on both metrics with a Pass@1 of **52%** (26 of 50 tasks) and a Mean Q of **0.7466**. Pass@1 measures the fraction of tasks solved on the first submission. Mean Q averages task quality on a 0–1 scale, including partial credit.
+Across 16 models, **173 of 800 first submissions passed (21.6%)**, and half the models solved fewer than 5 of the 50 tasks.
 
 ![Pass@1 and mean task quality for 16 models, each evaluated on all 50 tasks.](./assets/model-results.png)
 
 ### Output tokens
 
-GPT-6.2 Astra passed 24 of 50 tasks with an average of 6,307 output tokens per task. Gemini 4 Carbon averaged 121,972 output tokens per task and passed 17. The averages include all 50 first submissions for each model.
+Average output length per task varied by a factor of **19** across models, with no clear link between longer outputs and higher pass rates.
 
 ![Mean output tokens per task and Pass@1 for 16 models, sorted by mean output length.](./assets/output-tokens.png)
 
