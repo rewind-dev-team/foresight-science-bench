@@ -1,5 +1,6 @@
 """Single-turn HTTP clients. Only the text of instruction.md leaves the host."""
 import hashlib
+from http.client import IncompleteRead
 import json
 import math
 import os
@@ -360,7 +361,7 @@ def generate(provider, model, prompt, tokens, effort, timeout, temperature=None,
             if exc.code not in RETRYABLE_HTTP_CODES or attempt == retries:
                 raise RuntimeError(f"Model endpoint returned HTTP {exc.code}") from None
             time.sleep(_retry_delay(attempt, retry_backoff, exc))
-        except (URLError, TimeoutError, OSError):
+        except (URLError, TimeoutError, OSError, IncompleteRead):
             if attempt == retries:
                 raise RuntimeError("Model endpoint connection failed") from None
             time.sleep(_retry_delay(attempt, retry_backoff))

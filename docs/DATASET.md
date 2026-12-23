@@ -92,8 +92,9 @@ dataset versions aligned. The reference ZIP is distributed separately.
 Verification checks the dataset files and figures even in a Git or Hub download.
 Earlier 1.0.0 cards are checked against their original file inventories.
 It ignores Git internals, the top-level `.gitattributes`, the Hub cache's
-`CACHEDIR.TAG`, `.gitignore` and its lock, and matching `.metadata` and `.lock` files under
-`.cache/huggingface/download/`. A cache entry cannot replace a required
+`CACHEDIR.TAG`, `.gitignore` and its lock, matching `.metadata` and `.lock` files under
+`.cache/huggingface/download/`, and commit tree caches under
+`.cache/huggingface/trees/<commit>.json`. A cache entry cannot replace a required
 file. Unknown files still fail verification. Use `verify --strict` to
 reject download extras. Both build commands automatically use strict checks.
 

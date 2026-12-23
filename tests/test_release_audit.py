@@ -42,6 +42,9 @@ class AuditTests(unittest.TestCase):
                         scan(path, contact + b"\n" + other)
         with self.assertRaises(ValueError):
             scan("commit 1234567", contact)
+        scan("catalog/README.md", contact, source_path="README.md")
+        with self.assertRaises(ValueError):
+            scan("catalog/tasks/fs-01.md", contact, source_path="tasks/fs-01.md")
 
     def test_machine_and_personal_information(self):
         for data in (b"/mnt/" + b"internal/dir", b"private@" + b"domain.test",

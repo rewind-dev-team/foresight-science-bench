@@ -1,4 +1,7 @@
 """Keep distribution files separate from local Git and Hub metadata."""
+import re
+
+TREE_CACHE = re.compile(r"\.cache/huggingface/trees/[0-9a-f]{40}\.json")
 
 
 def files(folder, *, download=None):
@@ -22,6 +25,7 @@ def files(folder, *, download=None):
             continue
         if not path.is_file():
             raise ValueError(f"Expected a regular file: {rel}")
-        if rel.as_posix() not in ignored:
-            result.add(rel.as_posix())
+        name = rel.as_posix()
+        if name not in ignored and not (download is not None and TREE_CACHE.fullmatch(name)):
+            result.add(name)
     return result

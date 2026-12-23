@@ -62,7 +62,7 @@ def check_pair(code, files, args):
     for line in checksums.decode().splitlines():
         _, name = line.split("  ", 1)
         if name.endswith((".md", ".html", ".jsonl", ".json", ".yaml")):
-            scan("catalog/" + name, (args.hf / name).read_bytes())
+            scan("catalog/" + name, (args.hf / name).read_bytes(), source_path=name)
     scan("catalog/SHA256SUMS", checksums)
     run(code, "-m", "unittest", "discover", "-s", "tests")
     return version, checksums

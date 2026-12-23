@@ -45,9 +45,12 @@ class CatalogTests(unittest.TestCase):
                      ".cache/huggingface/.gitignore.lock", ".cache/huggingface/CACHEDIR.TAG",
                      ".cache/huggingface/download/README.md.metadata",
                      ".cache/huggingface/download/.gitattributes.lock",
-                     ".cache/huggingface/download/metadata/tasks.json.lock"}
+                     ".cache/huggingface/download/metadata/tasks.json.lock",
+                     f".cache/huggingface/trees/{'a' * 40}.json"}
         unknown = {"extra.py", ".cache/huggingface/download/unknown.metadata",
-                   ".cache/huggingface/download/README.md.metadata.py"}
+                   ".cache/huggingface/download/README.md.metadata.py",
+                   ".cache/huggingface/trees/not-a-commit.json",
+                   f".cache/huggingface/trees/{'a' * 40}.json.py"}
         with TemporaryDirectory() as tmp:
             folder = Path(tmp)
             for name in required | auxiliary:
@@ -57,7 +60,9 @@ class CatalogTests(unittest.TestCase):
             self.assertEqual(files(folder, download=required), required)
             self.assertEqual(files(folder), required | auxiliary)
             for name in unknown:
-                (folder / name).touch()
+                path = folder / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
             self.assertEqual(files(folder, download=required), required | unknown)
             (folder / "README.md").unlink()
             self.assertNotIn("README.md", files(folder, download=required))

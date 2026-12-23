@@ -1,3 +1,4 @@
+from http.client import IncompleteRead
 import io
 import json
 import math
@@ -42,7 +43,8 @@ class Tests(unittest.TestCase):
 
         reply = dict(model="mock", choices=[dict(message=dict(content="pass"), finish_reason="stop")])
         for errors, sleeps in (([http_error(429, {"Retry-After": "0"}), http_error(503)], [0, 4]),
-                               ([URLError("connection"), TimeoutError(), OSError()], [2, 4, 8])):
+                               ([URLError("connection"), TimeoutError(), OSError()], [2, 4, 8]),
+                               ([IncompleteRead(b"{")], [2])):
             with (self.subTest(errors=errors), patch.dict(os.environ, {"OPENAI_API_KEY": "dummy"}, clear=True),
                   patch("foresight_science.providers.build_opener") as opener,
                   patch("foresight_science.providers.time.sleep") as sleep):
@@ -55,6 +57,18 @@ class Tests(unittest.TestCase):
                 self.assertEqual(meta["returned_model"], "mock")
                 self.assertEqual(send.call_count, len(errors) + 1)
                 self.assertEqual(sleep.call_args_list, [call(delay) for delay in sleeps])
+        with (patch.dict(os.environ, {"OPENAI_API_KEY": "dummy"}, clear=True),
+              patch("foresight_science.providers.build_opener") as opener,
+              patch("foresight_science.providers.time.sleep") as sleep):
+            send = opener.return_value.open
+            send.return_value.__enter__.return_value.read.side_effect = [
+                IncompleteRead(b"{"), json.dumps(reply)
+            ]
+            code, meta = generate("openai", "mock", "task", 256, None, 10, retries=1)
+            self.assertEqual(code, b"pass")
+            self.assertEqual(meta["returned_model"], "mock")
+            self.assertEqual(send.call_count, 2)
+            sleep.assert_called_once_with(2)
 
     def test_retry_failure_policies(self):
         for status, expected_calls in ((503, 3), (400, 1), (401, 1), (403, 1), (404, 1), (422, 1)):
