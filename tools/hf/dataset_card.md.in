@@ -82,7 +82,7 @@ Release @VERSION@ contains 100 studies with 7,884,970 input values and 97,400 ta
 | [metadata/reference_times.json](metadata/reference_times.json) | Frozen reference seconds by task ID |
 | [eval.yaml](eval.yaml) | Machine-readable description of this evaluation protocol |
 | [@EVALUATION_ZIP@](@EVALUATION_ZIP@) | A/B inputs, numerical targets and grading specifications |
-| `assets/*.png` | Benchmark coverage, model scores and output-token figures |
+| `assets/` | Cover image (`foresight-science-cover.webp`), benchmark coverage, model scores and output-token figures |
 | [SHA256SUMS](https://huggingface.co/datasets/RewindScience/Foresight-Science/blob/main/SHA256SUMS) | Checksums of every other dataset file |
 
 ## Load the dataset
