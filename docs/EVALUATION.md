@@ -132,6 +132,25 @@ incomplete evaluation with matching generation settings. Saved submissions
 and scores are checked before reuse. The directory can contain generated
 code and diagnostics. Keep it private until reviewed.
 
+Use one runner per directory. Before sending requests, the runner checks
+that saved submissions agree on the returned model ID. It reserves each
+new request with an empty `pending.json` and atomically replaces that marker
+with the full answer and its metadata before exporting the two files.
+On resume a complete pending record restores missing exports without another
+model call. An empty marker means the outcome is unknown. A conflicting
+export or an orphaned file without a recovery record also stops the run.
+Keep the original files and recover the matching answer from a backup if
+available. An unresolved attempt cannot support a complete one-shot result.
+
+`run.json` retains each invocation in `request_sessions`. The zero-based
+`request_session` in each new submission identifies the worker count,
+request timeout, retries and backoff used at generation. The top-level
+worker count is the maximum across sessions. Resume defaults to the latest
+settings. Earlier records without a session index use the original run's
+last recorded settings, marked `legacy` on migration. Older changes cannot
+be reconstructed. The strict checker validates session times, concurrency
+and retry options and rejects mixed timer versions in timed comparisons.
+
 | File | Meaning |
 |---|---|
 | run.json | Requested tasks, image ID, dataset checksum and generation settings |
@@ -140,6 +159,7 @@ code and diagnostics. Keep it private until reviewed.
 | TASK/score.json | Verdict, time limit, Q and EAP |
 | summary.json | Completeness, task rows and aggregate metrics for complete runs |
 | errors.jsonl | Operational errors, only when a request or a grading operation fails |
+| errors.before-session-N.jsonl | Previous errors archived on resume before session N |
 
 An empty submission within the size limit, including whitespace or an empty Python fence, is a
 `generation_failure`. It counts as one failed attempt. For a token limit

@@ -13,7 +13,8 @@ from .dataset import MANIFEST, REFS, archive, read_file, sha, task_ids
 from .grader import grade, image_id
 from .metrics import over_budget_tasks, score, summarize
 from .providers import (encode_body, finish_for_scoring, generate, output_count, payload,
-                        request_digest, valid_finish, valid_model, valid_refusal)
+                        request_digest, valid_finish, valid_model, valid_refusal,
+                        validate_retry_options)
 from .verifier import MAX_SOURCE_BYTES
 
 
@@ -23,6 +24,8 @@ def save_bytes(path, data):
         with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as handle:
             temp = Path(handle.name)
             handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
         os.replace(temp, path)
     finally:
         if temp is not None:
@@ -67,25 +70,95 @@ def utc(record, key):
     return instant
 
 
+def validate_sessions(config):
+    """Check both the effective CLI settings and the history of this run."""
+    sessions = config.get("request_sessions", [])
+    if not isinstance(sessions, list) or ("request_sessions" in config and not sessions):
+        raise ValueError("Invalid request sessions")
+    for entry in [config, *sessions]:
+        if not isinstance(entry, dict):
+            raise ValueError("Invalid request session")
+        for key in ("workers", "request_timeout"):
+            if type(entry.get(key)) is not int or entry[key] < 1:
+                raise ValueError(f"Invalid {key}")
+        if sessions and not {"retries", "retry_backoff"} <= entry.keys():
+            raise ValueError("Missing retries or retry_backoff")
+        validate_retry_options(entry.get("retries", 0), entry.get("retry_backoff", 2.0))
+    if sessions:
+        starts = [utc(s, "started_utc") for s in sessions]
+        if starts != sorted(starts) or starts[0] != utc(config, "started_utc"):
+            raise ValueError("Invalid request session times")
+        if config["workers"] != max(s["workers"] for s in sessions):
+            raise ValueError("Inconsistent session workers")
+        for key in ("request_timeout", "retries", "retry_backoff"):
+            if key not in sessions[-1] or not same_json(config.get(key), sessions[-1][key]):
+                raise ValueError(f"Inconsistent session {key}")
+
+
+def check_session(config, meta, start, end):
+    sessions = config.get("request_sessions")
+    if sessions is None and "request_session" not in meta:
+        return 0  # Records written before session tracking.
+    idx = meta.get("request_session")
+    if sessions and sessions[0].get("legacy") and "request_session" not in meta:
+        idx = 0
+    if not sessions or type(idx) is not int or not 0 <= idx < len(sessions):
+        raise ValueError("Invalid request session index")
+    if start < utc(sessions[idx], "started_utc") or (
+            idx + 1 < len(sessions) and end > utc(sessions[idx + 1], "started_utc")):
+        raise ValueError("Request outside its session")
+    return idx
+
+
+def check_session_concurrency(config, intervals):
+    sessions = config.get("request_sessions", [config])
+    for idx, requests in intervals.items():
+        check_concurrency(requests, sessions[idx]["workers"])
+
+
+def publish_answer(folder, code, meta):
+    """Materialize a committed answer without replacing conflicting evidence."""
+    program, record = folder / "solve.py", folder / "submission.json"
+    if program.exists() and program.read_bytes() != code:
+        raise ValueError("Program differs from pending answer")
+    if record.exists() and not same_json(json.loads(record.read_bytes()), meta):
+        raise ValueError("Metadata differs from pending answer")
+    if not program.exists():
+        save_bytes(program, code)
+    if not record.exists():
+        save(record, meta)
+    (folder / "pending.json").unlink()
+
+
 def resume_checkpoints(out, bundle, config):
     """Validate complete checkpoint pairs before sending any new requests."""
     submissions, scores = {}, {}
-    intervals = []
+    intervals = {}
     first, now = utc(config, "started_utc"), datetime.now(timezone.utc)
     if first > now:
         raise ValueError("Run start is in the future")
     provider, model = config["provider"], config["model"]
+    validate_sessions(config)
+    if config.get("request_sessions") and utc(config["request_sessions"][-1], "started_utc") > now:
+        raise ValueError("Request session is in the future")
     for task in config["tasks"]:
         folder = out / task
-        generated = all((folder / name).is_file() for name in ("solve.py", "submission.json"))
-        graded = all((folder / name).is_file() for name in ("details.json", "score.json"))
+        pending = folder / "pending.json"
+        files = [folder / name for name in ("solve.py", "submission.json", "details.json", "score.json")]
+        graded = all(path.is_file() for path in files[2:])
         try:
-            if not generated:
-                if graded:
-                    raise ValueError("Score without a complete submission")
+            if pending.exists():
+                if not pending.stat().st_size:
+                    raise ValueError("Interrupted request, answer unknown. Review before retrying")
+                saved = json.loads(pending.read_bytes())
+                code, meta = saved["code"].encode("utf-8"), saved["metadata"]
+            elif all(path.is_file() for path in files[:2]):
+                code = files[0].read_bytes()
+                meta = json.loads(files[1].read_bytes())
+            elif any(path.exists() for path in files):
+                raise ValueError("Incomplete submission. Restore the original files before resuming")
+            else:
                 continue
-            code = (folder / "solve.py").read_bytes()
-            meta = json.loads((folder / "submission.json").read_bytes())
             prompt = read_file(bundle, f"{task}/instruction.md")
             _, body = payload(provider, model, prompt.decode(), config["max_output_tokens"],
                               config["effort"], config["temperature"])
@@ -100,7 +173,8 @@ def resume_checkpoints(out, bundle, config):
             start, end = utc(meta, "started_utc"), utc(meta, "finished_utc")
             if not first <= start <= end <= now:
                 raise ValueError("Inconsistent request times")
-            intervals.append((start, end))
+            idx = check_session(config, meta, start, end)
+            intervals.setdefault(idx, []).append((start, end))
             usage = output_count(provider, meta["usage"])
             submissions[task] = (code, meta)
             if graded:
@@ -119,9 +193,13 @@ def resume_checkpoints(out, bundle, config):
                 if not same_json(row, expected):
                     raise ValueError("Score mismatch")
                 scores[task] = row
+            if pending.exists():
+                publish_answer(folder, code, meta)
         except (ValueError, OSError, RuntimeError, TypeError, KeyError, AttributeError, IndexError) as exc:
             raise ValueError(f"Invalid checkpoint for {task}: {exc}") from exc
-    check_concurrency(intervals, config["workers"])
+    check_session_concurrency(config, intervals)
+    if len({meta["returned_model"] for _, meta in submissions.values()}) > 1:
+        raise ValueError("Cannot resume: varying returned model IDs in saved submissions")
     return submissions, scores
 
 
@@ -162,21 +240,30 @@ def run(args):
         for key, value in config.items():
             if key not in existing or not same_json(existing[key], value):
                 raise ValueError(f"Resumed run setting does not match: {key}")
-        if type(existing.get("workers")) is not int or existing["workers"] < 1:
-            raise ValueError("Invalid resumed workers")
         submissions, checkpoints = resume_checkpoints(out, bundle, existing)
         config = existing
+        if "request_sessions" not in config:
+            config["request_sessions"] = [dict(legacy=True, started_utc=config["started_utc"],
+                workers=config["workers"], request_timeout=config["request_timeout"],
+                retries=config.get("retries", 0), retry_backoff=config.get("retry_backoff", 2.0))]
         config["workers"] = max(config["workers"], args.workers)
-        (out / "errors.jsonl").unlink(missing_ok=True)
     else:
         out.mkdir(mode=0o700, parents=True, exist_ok=False)
         if args.command == "evaluate":
             config.update(workers=args.workers, started_utc=datetime.now(timezone.utc).isoformat())
     if args.command == "evaluate":
-        config.update(request_timeout=args.request_timeout, retries=getattr(args, "retries", 0),
+        policy = dict(request_timeout=args.request_timeout, retries=getattr(args, "retries", 0),
                       retry_backoff=getattr(args, "retry_backoff", 2.0))
+        config.update(policy)
+        sessions = config.setdefault("request_sessions", [])
+        session_id = len(sessions)
+        started = datetime.now(timezone.utc).isoformat() if resume else config["started_utc"]
+        sessions.append(dict(started_utc=started, workers=args.workers, **policy))
+        validate_sessions(config)
     print(f"Run directory: {out}", file=sys.stderr)
     save(out / "run.json", config)
+    if resume and (out / "errors.jsonl").exists():
+        (out / "errors.jsonl").rename(out / f"errors.before-session-{session_id}.jsonl")
     failed = []
     scores = []
     returned_models = set()
@@ -186,9 +273,6 @@ def run(args):
             return submissions[task][1]["returned_model"]
         folder = out / task
         folder.mkdir(exist_ok=resume)
-        if resume:
-            # An orphaned metadata file must not become paired with new code.
-            (folder / "submission.json").unlink(missing_ok=True)
         prompt = read_file(bundle, f"{task}/instruction.md")
         meta = {"prompt_sha256": sha(prompt)}
         if refs:
@@ -196,13 +280,30 @@ def run(args):
         elif args.command == "grade":
             code = args.submission.read_bytes()
         else:
+            # Reserve the request before contacting the provider. An interrupted
+            # process leaves an unknown outcome, never permission to regenerate.
+            pending = folder / "pending.json"
+            pending.touch(exist_ok=False)
+            if (folder / "solve.py").exists() or (folder / "submission.json").exists():
+                pending.unlink()
+                raise ValueError("Submission appeared after validation. Resume with one runner")
+            meta["request_session"] = session_id
             meta["started_utc"] = datetime.now(timezone.utc).isoformat()
-            code, response = generate(args.provider, args.model, prompt.decode(),
-                                      args.max_tokens, args.effort, args.request_timeout,
-                                      temperature=args.temperature, retries=getattr(args, "retries", 0),
-                                      retry_backoff=getattr(args, "retry_backoff", 2.0))
+            try:
+                code, response = generate(args.provider, args.model, prompt.decode(),
+                                          args.max_tokens, args.effort, args.request_timeout,
+                                          temperature=args.temperature, retries=policy["retries"],
+                                          retry_backoff=policy["retry_backoff"])
+            except Exception:
+                # Explicit generation failures may be retried on --resume.
+                pending.unlink()
+                raise
             meta["finished_utc"] = datetime.now(timezone.utc).isoformat()
             meta.update(response)
+            meta["code_sha256"] = sha(code)
+            save(pending, dict(code=code.decode("utf-8"), metadata=meta))
+            publish_answer(folder, code, meta)
+            return meta["returned_model"]
         save_bytes(folder / "solve.py", code)
         save(folder / "submission.json", dict(meta, code_sha256=sha(code)))
         return meta.get("returned_model")

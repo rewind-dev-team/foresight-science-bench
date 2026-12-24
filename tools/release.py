@@ -140,18 +140,21 @@ def build(tmp, code, files, version, checksums, args):
     print(f"Local candidate built at {args.output}. No upload performed.")
 
 
-def main():
+def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("action", choices=("check", "build"))
     p.add_argument("--source", type=Path, help="Optional directory of maintainer build inputs")
     p.add_argument("--hf", type=Path, required=True, help="Local catalog to verify")
     p.add_argument("--hf-python", type=Path, default=Path(sys.executable))
     p.add_argument("--output", type=Path, help="New directory for the build action")
-    args = p.parse_args()
+    args = p.parse_args(argv)
     if args.source is None:
         args.source = args.hf if args.action == "check" else ROOT.parent / "private-bundles"
-    for key in ("source", "hf", "hf_python"):
+    for key in ("source", "hf"):
         setattr(args, key, getattr(args, key).resolve())
+    # The child changes cwd. Keep the venv's executable path even when it
+    # links to the system Python, which has a different site-packages directory.
+    args.hf_python = args.hf_python.absolute()
     if args.action == "build":
         if not args.output or args.output.exists() or args.output.is_symlink():
             p.error("Build requires a new --output directory")
@@ -160,6 +163,11 @@ def main():
             p.error("Keep builds outside the checkout and data directories")
     elif args.output:
         p.error("Only build accepts --output")
+    return args
+
+
+def main():
+    args = parse_args()
     files = inventory(public_check=args.action == "check")
     with tempfile.TemporaryDirectory() as folder:
         tmp = Path(folder)

@@ -89,6 +89,11 @@ The remaining files are `prompts.jsonl`, task metadata, frozen reference times,
 The CLI pins the evaluation ZIP using its own manifest. Keep the code and
 dataset versions aligned. The reference ZIP is distributed separately.
 
+The dataset repository pins catalog text to LF in `.gitattributes` so Git
+checkouts preserve the exact checksummed bytes on Windows. For older
+checkouts with CRLF conversion, download to a new directory with the Hub
+CLI or use `git -c core.autocrlf=false clone` for a fresh copy.
+
 Verification checks the dataset files and figures even in a Git or Hub download.
 Earlier 1.0.0 cards are checked against their original file inventories.
 It ignores Git internals, the top-level `.gitattributes`, the Hub cache's

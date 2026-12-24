@@ -3,7 +3,10 @@ import io
 import json
 import math
 import os
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, call, patch
@@ -18,6 +21,53 @@ from foresight_science.providers import _retry_delay, generate, parse, request_p
 
 
 class Tests(unittest.TestCase):
+    def test_blocking_wait_uses_exit_timestamp(self):
+        proc = Mock()
+        proc.wait.return_value = 0
+        with patch.object(g.time, "perf_counter", side_effect=lambda: (
+                1.4 if g.threading.current_thread() is g.threading.main_thread() else 1.28)):
+            self.assertEqual(g.wait_for_exit(proc, 0, 5), (0, 1.28))
+        proc.wait.assert_called_once_with()
+
+    def test_real_subprocess_wait_and_deadline(self):
+        for delay, limit, expected in ((0, 10., 0), (10, .2, None)):
+            with self.subTest(delay=delay):
+                start = time.perf_counter()
+                with subprocess.Popen([sys.executable, "-I", "-c", f"import time; time.sleep({delay})"],
+                                      start_new_session=os.name == "posix") as proc:
+                    if os.name == "nt":
+                        with (patch.object(g.os, "killpg", create=True,
+                                           side_effect=lambda pid, sig: proc.kill()),
+                              patch.object(g.signal, "SIGKILL", 9, create=True)):
+                            rc, wall = g.wait_for_exit(proc, start, limit)
+                    else:
+                        rc, wall = g.wait_for_exit(proc, start, limit)
+                    self.assertIsNotNone(proc.poll())
+                    self.assertEqual(rc, expected)
+                    self.assertEqual(wall >= limit, expected is None)
+
+    def test_cleanup_failure_aborts_before_second_study(self):
+        spec = dict(task_id="test", cases=["A", "B"], t_ref_s=1., timeout_sec=25.)
+        failed = dict(status="cleanup_failed", all_processes_reaped=False)
+        with (patch("builtins.open", return_value=io.StringIO(json.dumps(spec))),
+              patch.object(g, "lock_down"), patch.object(g, "details", {"cases": {}}),
+              patch.object(g, "read_submission", return_value=(b"code", None)),
+              patch.object(g, "run_case", return_value=(failed, None)) as run,
+              patch.object(g, "grade_case") as grade):
+            with self.assertRaisesRegex(RuntimeError, "process cleanup"):
+                g.main()
+            run.assert_called_once()
+            grade.assert_not_called()
+
+    def test_reap_adopted_children(self):
+        with (patch.object(g, "uid_pids", side_effect=[[101, 102], []]),
+              patch.object(g.os, "waitpid", side_effect=[(101, 0), ChildProcessError()]),
+              patch.object(g.os, "WNOHANG", 1, create=True),
+              patch.object(g.signal, "SIGKILL", 9, create=True),
+              patch.object(g.os, "kill") as kill, patch.object(g.time, "sleep")):
+            self.assertTrue(g.kill_uid(61000))
+            kill.assert_called_once_with(102, 9)
+
     def test_thread_limits(self):
         keys = ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS",
                 "NUMEXPR_NUM_THREADS", "VECLIB_MAXIMUM_THREADS")
@@ -154,7 +204,8 @@ class Tests(unittest.TestCase):
                         timeout_sec=limit, tol={}, shapes={})
             late = math.nextafter(limit, math.inf)
             for a, b, failed in [(limit, limit, None), (late, 1, "A"), (1, late, "B")]:
-                results = [({"status": "executed", "wall_s": w}, b"answer") for w in (a, b)]
+                results = [({"status": "executed", "wall_s": w, "all_processes_reaped": True},
+                            b"answer") for w in (a, b)]
                 with (patch("builtins.open", return_value=io.StringIO(json.dumps(spec))),
                       patch.object(g, "lock_down"),
                       patch.object(g, "details", {"cases": {}}),
@@ -298,7 +349,7 @@ class Tests(unittest.TestCase):
             details.pop("task_id")
             with self.assertRaisesRegex(RuntimeError, "task ID mismatch"):
                 grade(None, task, b"", "mock")
-            good = dict(status="executed", wall_s=0.1, returncode=0, passed=True,
+            good = dict(status="executed", wall_s=0.1, returncode=0, passed=True, all_processes_reaped=True,
                         components={"x": dict(passed=True, worst_ratio=0, failures=0, count=1)})
             details.update(task_id=task, status="graded", cases={"A": good, "B": good},
                            submission_bytes=8, suite_wall_s=.2)

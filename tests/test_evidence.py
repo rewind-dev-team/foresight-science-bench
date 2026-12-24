@@ -7,13 +7,89 @@ from unittest.mock import patch
 
 from foresight_science.cli import parser, generation_options
 from foresight_science.dataset import REFS, sha
-from foresight_science.evaluator import run, save, save_bytes
+from foresight_science.evaluator import check_concurrency, check_session_concurrency, run, save, save_bytes
 from foresight_science.metrics import score
 from foresight_science.providers import ENDPOINTS, encode_body, generate, payload, request_digest, request_parts
-from tools.check_runs import check, check_concurrency, same_json
+from tools.check_runs import check, same_json
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_interrupted_answer_is_never_regenerated(self):
+        for target in ("pending.json", "solve.py", "submission.json"):
+            with (self.subTest(target=target), TemporaryDirectory() as tmp,
+                  patch("foresight_science.evaluator.archive"),
+                  patch("foresight_science.evaluator.image_id", return_value="image"),
+                  patch("foresight_science.evaluator.read_file", return_value=b"prompt"),
+                  patch("foresight_science.evaluator.grade") as grade, patch("sys.stderr")):
+                folder = Path(tmp) / "run"
+                task = folder / "fs-09"
+                def options(*flags):
+                    args = parser().parse_args(["evaluate", "--out", str(folder), *flags])
+                    generation_options(args)
+                    return args
+
+                def interrupt(path, data):
+                    if path.name == target:
+                        raise OSError("interrupted write")
+                    save_bytes(path, data)
+
+                args = options("--model", "mock", "--task", "fs-09")
+                body = payload("openai", "mock", "prompt", args.max_tokens)[1]
+                digest = sha(encode_body(body))
+                code = "print('α')\r\n".encode()
+                answer = code, dict(returned_model="stable", finish="stop", refusal=False,
+                    usage={"completion_tokens": 10}, request_body_sha256=digest,
+                    request_sha256=request_digest("openai", "mock", digest))
+                with (patch("foresight_science.evaluator.generate", return_value=answer) as send,
+                      patch("foresight_science.evaluator.save_bytes", side_effect=interrupt)):
+                    with self.assertRaisesRegex(RuntimeError, "Incomplete run"):
+                        run(args)
+                    send.assert_called_once()
+                grade.assert_not_called()
+                pending = task / "pending.json"
+                self.assertTrue(pending.is_file())
+                with patch("foresight_science.evaluator.generate") as resend:
+                    if target == "pending.json":
+                        with self.assertRaisesRegex(ValueError, "answer unknown"):
+                            run(options("--resume"))
+                        self.assertEqual(pending.read_bytes(), b"")
+                    else:
+                        if target == "submission.json":
+                            (task / "solve.py").write_bytes(b"changed")
+                            with self.assertRaisesRegex(ValueError, "differs from pending"):
+                                run(options("--resume"))
+                            self.assertEqual((task / "solve.py").read_bytes(), b"changed")
+                            (task / "solve.py").write_bytes(code)
+                        grade.return_value = dict(task="fs-09", details={}, outcome="program_error",
+                                                  q=0., eap=0.)
+                        self.assertTrue(run(options("--resume"))["complete"])
+                        self.assertEqual(grade.call_args.args[2], code)
+                        self.assertEqual((task / "solve.py").read_bytes(), code)
+                        self.assertFalse(pending.exists())
+                    resend.assert_not_called()
+
+    def test_orphaned_submission_blocks_all_requests(self):
+        for name in ("solve.py", "submission.json", "score.json", "details.json"):
+            with (self.subTest(name=name), TemporaryDirectory() as tmp,
+                  patch("foresight_science.evaluator.archive"),
+                  patch("foresight_science.evaluator.image_id", return_value="image"),
+                  patch("foresight_science.evaluator.read_file", return_value=b"prompt"),
+                  patch("foresight_science.evaluator.generate", side_effect=RuntimeError("503")) as send,
+                  patch("sys.stderr")):
+                folder = Path(tmp) / "run"
+                args = parser().parse_args(["evaluate", "--out", str(folder), "--task", "fs-09",
+                                            "--model", "mock"])
+                generation_options(args)
+                with self.assertRaises(RuntimeError):
+                    run(args)
+                orphan = folder / "fs-09" / name
+                orphan.write_bytes(b"original")
+                args.resume = True
+                with self.assertRaisesRegex(ValueError, "Incomplete submission"):
+                    run(args)
+                self.assertEqual(orphan.read_bytes(), b"original")
+                send.assert_called_once()
+
     def test_resume_requires_existing_run(self):
         with TemporaryDirectory() as tmp:
             for tail in ([], ["--out", str(Path(tmp) / "missing")]):
@@ -79,6 +155,7 @@ class EvidenceTests(unittest.TestCase):
                 self.assertEqual(send.call_count, count)
                 self.assertEqual(grading.call_count, count - 1)
                 config = json.loads((folder / "run.json").read_bytes())
+                previous_errors = (folder / "errors.jsonl").read_bytes()
                 self.assertFalse(json.loads((folder / "summary.json").read_bytes())["complete"])
                 self.assertTrue((folder / "errors.jsonl").is_file())
                 send.reset_mock()
@@ -126,6 +203,18 @@ class EvidenceTests(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError, "varying returned model"):
                         run(options("--resume"))
                     grading.assert_not_called()
+                    send.reset_mock()
+                    # A third missing task must not trigger a request if two
+                    # stored model IDs are already incompatible.
+                    config_path = folder / "run.json"
+                    mixed = json.loads(config_path.read_bytes())
+                    save(config_path, dict(mixed, tasks=ids + ["fs-03"]))
+                    before = (folder / "errors.jsonl").read_bytes()
+                    with self.assertRaisesRegex(ValueError, "varying returned model"):
+                        run(options("--resume"))
+                    self.assertEqual((folder / "errors.jsonl").read_bytes(), before)
+                    send.assert_not_called()
+                    save(config_path, mixed)
                     # Restore the incomplete checkpoint layout for the successful attempt.
                     for name in ("solve.py", "submission.json"):
                         (folder / ids[-1] / name).unlink()
@@ -143,10 +232,24 @@ class EvidenceTests(unittest.TestCase):
                 grading.assert_called_once()
                 self.assertEqual(grading.call_args.args[1], ids[-1])
                 resumed = json.loads((folder / "run.json").read_bytes())
+                sessions = resumed["request_sessions"]
+                self.assertEqual((folder / "errors.before-session-1.jsonl").read_bytes(), previous_errors)
+                self.assertEqual((sessions[0]["request_timeout"], sessions[0]["retries"]), (20, 0))
+                self.assertEqual((sessions[-1]["request_timeout"], sessions[-1]["retries"]), (30, 1))
+                for task in ids:
+                    meta = json.loads((folder / task / "submission.json").read_bytes())
+                    self.assertEqual(meta["request_session"], len(sessions)-1 if task == ids[-1] else 0)
                 self.assertEqual(resumed["started_utc"], config["started_utc"])
                 self.assertEqual((resumed["workers"], resumed["retries"], resumed["request_timeout"]), (2, 1, 30))
                 if count == 50:
                     self.assertEqual(check([folder], None)["runs"][0]["metrics"]["tasks"], 50)
+                    bad = [dict(sessions[0], retry_backoff=-1), *sessions[1:]]
+                    save(folder / "run.json", dict(resumed, request_sessions=bad))
+                    with self.assertRaisesRegex(ValueError, "retry_backoff"):
+                        check([folder], None)
+                    with self.assertRaisesRegex(ValueError, "retry_backoff"):
+                        run(options("--resume"))
+                    send.assert_called_once()
                 else:
                     # An interruption between details and score saves only needs grading.
                     (folder / ids[0] / "score.json").unlink()
@@ -195,6 +298,10 @@ class EvidenceTests(unittest.TestCase):
                 grade.assert_not_called()
 
     def test_concurrency_boundaries(self):
+        cfg = dict(workers=2, request_sessions=[dict(workers=1), dict(workers=2)])
+        check_session_concurrency(cfg, {1: [(1, 4), (2, 3)]})
+        with self.assertRaisesRegex(ValueError, "exceed workers"):
+            check_session_concurrency(cfg, {0: [(1, 4), (2, 3)]})
         check_concurrency([(2, 4), (1, 2), (3, 3)], 1)
         check_concurrency([(1, 4), (1, 2), (2, 3)], 2)
         with self.assertRaisesRegex(ValueError, "exceed workers"):
@@ -366,6 +473,10 @@ class EvidenceTests(unittest.TestCase):
                     save(config_path, dict(config, retries=invalid))
                     with self.assertRaisesRegex(ValueError, "retries"):
                         check([folder], None)
+                for invalid in (-10, True, "2", None):
+                    save(config_path, dict(config, retry_backoff=invalid))
+                    with self.assertRaisesRegex(ValueError, "retry_backoff"):
+                        check([folder], None)
                 save(config_path, dict(config, workers=1))
                 records = {}
                 for task in sorted(REFS)[:2]:
@@ -405,6 +516,8 @@ class EvidenceTests(unittest.TestCase):
                 meta = folder / sorted(REFS)[0] / "submission.json"
                 record = json.loads(meta.read_bytes())
                 for mutation, reason in [
+                    ({"request_session": True}, "session index"),
+                    ({"request_session": 2}, "session index"),
                     ({"returned_model": "   "}, "model ID"),
                     ({"returned_model": 123}, "model ID"),
                     ({"started_utc": "2000-01-01T00:00:00Z"}, "request times"),

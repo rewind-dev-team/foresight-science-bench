@@ -48,7 +48,7 @@ Average output length per task varied by a factor of **19** across models, with 
 
 ## All 50 tasks by domain
 
-Expand a domain and select a task ID to read the full prompt. You can also [download the offline viewer](https://huggingface.co/datasets/RewindScience/Foresight-Science/resolve/main/task-viewer.html?download=true) to search, sort and filter all 50 tasks.
+Expand a domain and select a task ID to read the full prompt. You can also [download the offline viewer](https://huggingface.co/datasets/RewindScience/Foresight-Science/resolve/main/task-viewer.html?download=true) to search the full text of all 50 prompts, sort tasks and filter by domain.
 
 @TASK_TABLES@
 

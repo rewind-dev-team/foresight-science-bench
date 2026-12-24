@@ -4,6 +4,30 @@ from tools.release_audit import PUBLIC_CONTACT, safe_path, scan
 
 
 class AuditTests(unittest.TestCase):
+    def test_catalog_python_preserves_virtual_environment(self):
+        import os
+        from pathlib import Path
+        import subprocess
+        import sys
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        import venv
+
+        tools = Path(__file__).resolve().parents[1] / "tools"
+        with patch.object(sys, "path", [str(tools), *sys.path]):
+            from tools.release import parse_args
+        with TemporaryDirectory() as tmp:
+            env = Path(tmp) / "catalog"
+            venv.EnvBuilder(symlinks=os.name == "posix", with_pip=False).create(env)
+            exe = env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+            with patch.object(sys, "executable", str(exe)):
+                for flags in ([], ["--hf-python", str(exe)]):
+                    args = parse_args(["check", "--hf", tmp, *flags])
+                    prefix = subprocess.check_output(
+                        [args.hf_python, "-I", "-c", "import sys; print(sys.prefix)"],
+                        cwd=tmp, text=True)
+                    self.assertTrue(Path(prefix.strip()).samefile(env))
+
     def test_release_workflow(self):
         from pathlib import Path
         try:

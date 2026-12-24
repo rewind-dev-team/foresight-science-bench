@@ -110,6 +110,8 @@ def _study_passed(label, case, shapes, task):
 
 
 def _check_execution(case, label, limit, strict):
+    if (strict or "all_processes_reaped" in case) and case.get("all_processes_reaped") is not True:
+        raise RuntimeError(f"Unconfirmed process cleanup: {label}")
     status, wall = case["status"], case["wall_s"]
     if "returncode" not in case:
         raise RuntimeError(f"Missing return code: {label}")

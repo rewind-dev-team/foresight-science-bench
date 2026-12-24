@@ -170,8 +170,8 @@ class MetricTests(unittest.TestCase):
                     score(dict(data, reward=1), 1, shapes={"x": []})
 
     def test_consistency_of_recorded_execution(self):
-        failed = dict(status="program_error", passed=False, wall_s=.25, returncode=1)
-        timed = dict(status="timeout", passed=False, wall_s=25.01, returncode=None)
+        failed = dict(status="program_error", passed=False, wall_s=.25, returncode=1, all_processes_reaped=True)
+        timed = dict(status="timeout", passed=False, wall_s=25.01, returncode=None, all_processes_reaped=True)
         def validate(case, **overrides):
             data = dict(status="graded", cases={"A": failed, "B": case}, reward=0,
                         cases_required=["A", "B"], submission_bytes=12,
@@ -181,6 +181,11 @@ class MetricTests(unittest.TestCase):
         self.assertEqual(validate(timed)["outcome"], "timeout")
         self.assertEqual(validate(dict(timed, returncode=0))["outcome"], "timeout")
         self.assertEqual(validate(failed)["outcome"], "program_error")
+        for flag in (False, None, 1, "true"):
+            with self.assertRaisesRegex(RuntimeError, "cleanup"):
+                validate(dict(failed, all_processes_reaped=flag))
+        with self.assertRaisesRegex(RuntimeError, "cleanup"):
+            validate({k: v for k, v in timed.items() if k != "all_processes_reaped"})
         for bad in (dict(timed, wall_s=.01), dict(timed, returncode=False),
                     dict(failed, returncode=0), dict(failed, returncode=None),
                     dict(failed, status="missing_output: missing"), dict(failed, wall_s=30),

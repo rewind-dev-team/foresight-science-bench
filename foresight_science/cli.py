@@ -11,7 +11,7 @@ from zipfile import BadZipFile
 
 from . import __version__
 from .dataset import MANIFEST, REFS, archive, download
-from .evaluator import run
+from .evaluator import run, validate_sessions
 from .grader import IMAGE
 from .providers import ENDPOINTS, valid_model, validate_retry_options
 
@@ -85,10 +85,13 @@ def generation_options(args):
         existing = json.loads((args.out / "run.json").read_bytes())
         if not isinstance(existing, dict) or existing.get("command") != "evaluate" or existing.get("version") != __version__:
             raise ValueError("Expected a current evaluate run for --resume")
+        validate_sessions(existing)
         for key in defaults:
             saved_key = "max_output_tokens" if key == "max_tokens" else key
             if saved_key in existing:
                 defaults[key] = existing[saved_key]
+        if existing.get("request_sessions"):
+            defaults["workers"] = existing["request_sessions"][-1]["workers"]
     if args.config:
         supplied = tomllib.loads(args.config.read_text(encoding="utf-8"))
         if set(supplied) - set(defaults):

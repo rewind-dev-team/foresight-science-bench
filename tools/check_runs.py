@@ -10,9 +10,10 @@ sys.path.insert(0, str(ROOT))
 
 from foresight_science import __version__
 from foresight_science.dataset import MANIFEST, REFS, archive, read_file, sha
-from foresight_science.evaluator import check_concurrency, same_json, utc
+from foresight_science.evaluator import (check_session, check_session_concurrency,
+                                         same_json, utc, validate_sessions)
 from foresight_science.metrics import over_budget_tasks, score, summarize
-from foresight_science.verifier import MAX_SOURCE_BYTES
+from foresight_science.verifier import MAX_SOURCE_BYTES, TIMER
 from foresight_science.providers import (encode_body, finish_for_scoring, output_count, payload,
                                          request_digest, valid_finish, valid_model, valid_refusal)
 
@@ -31,10 +32,7 @@ def settings(config):
             and config["evaluation_sha256"] == MANIFEST["bundles"]["evaluation"]["sha256"]
             and config["tasks"] == sorted(REFS), "Expected one current 50-task evaluation")
     require(valid_model(config.get("model")), "Invalid requested model ID")
-    for key in ("workers", "request_timeout"):
-        require(type(config.get(key)) is int and config[key] > 0, f"Invalid {key}")
-    if "retries" in config:
-        require(type(config["retries"]) is int and config["retries"] >= 0, "Invalid retries")
+    validate_sessions(config)
     tokens, temp = config["max_output_tokens"], config["temperature"]
     require(type(tokens) is int and tokens > 0 and config["image"], "Missing image or token cap")
     require(temp is None or (type(temp) in (int, float) and math.isfinite(temp) and temp >= 0),
@@ -50,11 +48,15 @@ def check_run(folder, bundle, cfg):
             and not (folder / "errors.jsonl").exists(), "Incomplete run")
     first, last = utc(cfg, "started_utc"), utc(report, "finished_utc")
     require(first <= last, "Inconsistent run times")
+    if cfg.get("request_sessions"):
+        require(utc(cfg["request_sessions"][-1], "started_utc") <= last, "Session after run ended")
     rows = []
     returned = set()
-    intervals = []
+    intervals = {}
+    timers = set()
     for task in sorted(REFS):
         base = folder / task
+        require(not (base / "pending.json").exists(), f"{task}: unresolved request")
         meta = load(base / "submission.json")
         prompt = read_file(bundle, task + "/instruction.md")
         require(sha(prompt) == meta["prompt_sha256"], f"{task}: statement drift")
@@ -66,12 +68,17 @@ def check_run(folder, bundle, cfg):
         require(identity == meta.get("request_sha256"), f"{task}: request identity mismatch")
         start, end = utc(meta, "started_utc"), utc(meta, "finished_utc")
         require(first <= start <= end <= last, f"{task}: request times")
-        intervals.append((start, end))
+        idx = check_session(cfg, meta, start, end)
+        intervals.setdefault(idx, []).append((start, end))
         require(valid_model(meta.get("returned_model")), f"{task}: invalid returned model ID")
         returned.add(meta["returned_model"])
         code = (base / "solve.py").read_bytes()
         require(sha(code) == meta["code_sha256"], f"{task}: submission changed")
         details = load(base / "details.json")
+        if details.get("status") == "graded":
+            timer = details.get("timer", "legacy-poll")
+            require(timer in ("legacy-poll", TIMER), f"{task}: unknown timer")
+            timers.add(timer)
         ref = REFS[task]
         require(details["timeout_sec"] == 25 * ref and details["t_ref_s"] == ref
                 and (details["status"] == "submission is empty") == (len(code) <= MAX_SOURCE_BYTES and not code.strip()),
@@ -92,13 +99,15 @@ def check_run(folder, bundle, cfg):
                    limit_s=25 * ref, output_tokens=usage, **verdict)
         require(same_json(row, load(base / "score.json")), f"{task}: score mismatch")
         rows.append(row)
-    check_concurrency(intervals, cfg["workers"])
+    check_session_concurrency(cfg, intervals)
+    require(len(timers) <= 1, "Different execution timers in a run")
     require(same_json(report["rows"], rows) and same_json(report["metrics"], summarize(rows)),
             "Summary mismatch")
     over = over_budget_tasks(rows, cfg["max_output_tokens"])
     require(report.get("over_budget_tasks") == over, "Inconsistent output budget warnings")
     require(len(returned) == 1 and all(returned), "Missing or varying returned model ID")
     return dict(model=cfg["model"], returned_model=returned.pop(), provider=cfg["provider"],
+                timer=next(iter(timers), None),
                 effort=cfg["effort"], metrics=report["metrics"], over_budget_tasks=over)
 
 
@@ -109,6 +118,7 @@ def check(folders, bundle):
     require(len(policies) == 1, "Image, requested output cap or temperature policy differs")
     image, tokens, temp = policies.pop()
     runs = [check_run(f, bundle, c) for f, c in zip(folders, configs)]
+    require(len({r["timer"] for r in runs if r["timer"]}) <= 1, "Different execution timers across runs")
     require(len({r["returned_model"] for r in runs}) == len(runs), "Repeated returned model")
     return dict(image=image, max_output_tokens=tokens, temperature=temp, runs=runs)
 

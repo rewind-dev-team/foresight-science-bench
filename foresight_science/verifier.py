@@ -19,6 +19,7 @@ import signal
 import stat
 import subprocess
 import sys
+import threading
 import time
 
 TESTS_DIR = "/tests"
@@ -34,6 +35,7 @@ THREAD_LIMIT = "2"
 MAX_OUTPUT_BYTES = 256 << 20        # 256 MiB OUTPUT.npz
 MAX_FILE_BYTES = 512 << 20          # RLIMIT_FSIZE for the submitted program
 MAX_LOG_TAIL = 4000
+TIMER = "blocking-wait-v1"
 BASE_UID = 61000
 LOCK_DIRS = ["/tests", "/logs", "/root", "/workspace", "/tmp", "/var/tmp", "/run/lock", "/home"]
 
@@ -124,7 +126,7 @@ def uid_pids(uid):
                         if int(line.split()[1]) == uid:
                             pids.append(int(name))
                         break
-        except (OSError, ValueError, IndexError):
+        except (FileNotFoundError, ProcessLookupError):
             continue
     return pids
 
@@ -135,6 +137,13 @@ def kill_uid(uid):
         if not pids:
             return True
         for pid in pids:
+            # As container PID 1 we adopt orphaned descendants. Reap zombies
+            # before signalling processes that are still running.
+            try:
+                if os.waitpid(pid, os.WNOHANG)[0]:
+                    continue
+            except ChildProcessError:
+                pass  # Still owned by a live parent.
             try:
                 os.kill(pid, signal.SIGKILL)
             except OSError:
@@ -168,6 +177,41 @@ def tail(path):
             return f.read().decode("utf-8", "replace")
     except OSError:
         return ""
+
+
+def wait_for_exit(proc, started, timeout_s):
+    """Timestamp a blocking wait immediately, independent of the deadline thread."""
+    result = []
+
+    def observe():
+        try:
+            rc = proc.wait()
+            result.append((rc, time.perf_counter() - started))
+        except Exception as exc:
+            result.append(exc)
+
+    # Start after Popen and join before the next fork. POSIX Popen.wait(timeout)
+    # polls with delays of up to 50 ms in Python 3.11.
+    observer = threading.Thread(target=observe, daemon=True)
+    observer.start()
+    observer.join(max(0., timeout_s - (time.perf_counter() - started)))
+    if observer.is_alive():
+        elapsed = time.perf_counter() - started
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        observer.join(10)
+        if observer.is_alive():
+            raise RuntimeError("Solver did not exit after timeout")
+    else:
+        elapsed = None
+    if isinstance(result[0], Exception):
+        raise result[0]
+    rc, wall = result[0]
+    if elapsed is not None and wall > timeout_s:
+        return None, elapsed
+    return rc, wall
 
 
 def run_case(case, idx, source, timeout_s):
@@ -225,24 +269,16 @@ def run_case(case, idx, source, timeout_s):
         except (OSError, subprocess.SubprocessError, ValueError) as exc:
             res["status"] = f"launch_failed: {exc.__class__.__name__}"
             return res, None
-        try:
-            remaining = max(0.0, timeout_s - (time.perf_counter() - t0))
-            rc = proc.wait(timeout=remaining)
-            res["wall_s"] = time.perf_counter() - t0
-            res["returncode"] = rc
-            res["status"] = "executed" if rc == 0 else "program_error"
-        except subprocess.TimeoutExpired:
-            res["wall_s"] = time.perf_counter() - t0
+        rc, wall = wait_for_exit(proc, t0, timeout_s)
+        res.update(wall_s=wall, returncode=rc)
+        if wall > timeout_s or rc is None:
             res["status"] = "timeout"
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except OSError:
-                pass
-            try:
-                proc.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                pass
+        else:
+            res["status"] = "executed" if rc == 0 else "program_error"
     res["all_processes_reaped"] = kill_uid(uid)
+    if not res["all_processes_reaped"]:
+        res["status"] = "cleanup_failed"
+        return res, None
     purge_shm(uid)
     res["stderr_tail"] = tail(err_log)
     if res["status"] != "executed":
@@ -551,6 +587,7 @@ def main():
     details["t_ref_s"] = spec["t_ref_s"]
     details["timeout_sec"] = limit
     details["task_id"] = spec["task_id"]
+    details["timer"] = TIMER
     details["cases_required"] = spec["cases"]
     source, err = read_submission()
     if source is None:
@@ -562,10 +599,12 @@ def main():
     blobs = {}
     for idx, case in enumerate(spec["cases"]):
         res, blob = run_case(case, idx, source, limit)
-        # A process may finish between the deadline and the next wait() poll.
+        details["cases"][case] = res
+        if res.get("all_processes_reaped") is not True:
+            raise RuntimeError(f"Study {case} launch or process cleanup failed")
+        # A successful exit observed after the deadline is still a timeout.
         if res.get("wall_s") is not None and res["wall_s"] > limit:
             res["status"], blob = "timeout", None
-        details["cases"][case] = res
         blobs[case] = blob
 
     passed_all = True

@@ -111,7 +111,7 @@ pre { font: 13px/1.6 var(--mono); background: #f7f9fc; padding: 17px; border: 1p
     <div><span class="muted">Split (1)</span><br>test &nbsp;·&nbsp; <span id="count" aria-live="polite"></span></div>
     <label><span class="muted">Category</span><select id="category"><option value="">All 7 domains</option></select></label>
   </div>
-  <label class="search"><span class="lens" aria-hidden="true"></span><input type="search" aria-label="Search this dataset" id="search" placeholder="Search this dataset" autocomplete="off"></label>
+  <label class="search"><span class="lens" aria-hidden="true"></span><input type="search" aria-label="Search tasks and prompts" id="search" placeholder="Search tasks and full prompts" autocomplete="off"></label>
   <div class="scroll" id="scroll">
     <table aria-label="Tasks">
       <colgroup><col style="width:9%"><col style="width:20%"><col style="width:24%"><col style="width:16%"><col style="width:17%"><col style="width:14%"></colgroup>
@@ -147,6 +147,7 @@ pre { font: 13px/1.6 var(--mono); background: #f7f9fc; padding: 17px; border: 1p
 const byId = id => document.getElementById(id);
 const data = JSON.parse(byId('tasks').textContent);
 const fields = ['task_id','title','summary','category','subdomain','task_path'];
+const searchFields = [...fields, 'prompt'];
 for (const row of data) {
   row.category = row.domain;
   row.task_path = 'tasks/' + row.task_id + '.md';
@@ -232,7 +233,7 @@ function render() {
   const query = byId('search').value.toLowerCase().trim();
   const category = byId('category').value;
   matches = data.filter(r => (!category || r.category === category) &&
-    fields.some(key => r[key].toLowerCase().includes(query)));
+    searchFields.some(key => r[key].toLowerCase().includes(query)));
   matches.sort((a,b) => direction * a[sortKey].localeCompare(b[sortKey], 'en'));
   byId('count').textContent = (matches.length === data.length ? data.length : matches.length + ' of ' + data.length) + ' rows';
   byId('empty').hidden = matches.length > 0;

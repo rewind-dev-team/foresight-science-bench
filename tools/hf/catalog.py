@@ -49,7 +49,9 @@ FILES = INDEX_FILES | FIGURES.keys() | {"task-viewer.html"}
 OVERVIEW = "assets/benchmark-overview.png"
 ORIGINAL_OVERVIEW = "eb0754c756bc98e588577a6a4204210224dc7370cf2f3329dd18ff1d5361f2b6"
 TABLE_OVERVIEW = "7d5da3fe558405e47307a3bc418f16515d52e6e17f9841222d17a70440ede60f"
+INDEX_ONLY_VIEWER = "86c21d1f08c005a48eff977197459eed963d0cb1ebb02edd00c143cc094f98b1"
 PREVIOUS_CARDS = {
+    "9d6fd4d35f047ddab2ec295353ca86f42bde3d7cb2c8bca995699b8edb1f5fcf": (FILES, "11e075724f1f529758c14613e2ad4d29d34f662b07bf4e6ecbeba3d643b0a5ec"),
     "ada999de9b0d3025693dfb9c2e0915058f99fa548e063eac680815b4c6e866b2": (ORIGINAL_FILES, None),
     "7af28a73a4fdee5c2555aac094ac58d1728dedac25fe35c32631694274e9e64f": (ILLUSTRATED_FILES, ORIGINAL_OVERVIEW),
     "68d9f1ffe9f4efc89a10da6285624db60f97fee2117331d288e9de19c513772d": (ILLUSTRATED_FILES, TABLE_OVERVIEW),
@@ -327,7 +329,11 @@ def verify(folder, source, rows, *, strict=True):
         expected = overview if name == OVERVIEW else FIGURES[name]
         require(digest(folder / name) == expected, f"Figure mismatch: {name}")
     if "task-viewer.html" in names:
-        require((folder / "task-viewer.html").read_bytes() == viewer(rows).encode(), "Task viewer mismatch")
+        page = folder / "task-viewer.html"
+        if card_hash in PREVIOUS_CARDS:
+            require(digest(page) == INDEX_ONLY_VIEWER, "Historical task viewer mismatch")
+        else:
+            require(page.read_bytes() == viewer(rows).encode(), "Task viewer mismatch")
     header = yaml.safe_load(card.split("---\n", 2)[1])
     full = [{"split": "test", "path": "task_cards.parquet"}]
     if "task_index.parquet" in names:

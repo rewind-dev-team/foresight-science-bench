@@ -60,6 +60,8 @@ def grade(bundle, task, code, image, *, finish=None):
         finally:
             docker("rm", "-f", name, check=False)
         details = json.loads((root / "details.json").read_bytes())
+        if str(details.get("status", "")).startswith("grader_error:"):
+            raise RuntimeError(details["status"])
         if details.get("timeout_sec") != limit or details.get("t_ref_s") != ref:
             raise RuntimeError("Verifier budget disagrees with the frozen reference")
         if (details.get("status") == "submission is empty") != (not code.strip()):

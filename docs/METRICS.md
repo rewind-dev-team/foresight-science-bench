@@ -11,6 +11,14 @@ it when the process ends. Python startup, imports, reading the input and
 writing the output all count. Model generation, container setup and
 comparison with the targets fall outside this interval.
 
+The current verifier records `blocking-wait-v1` in `details.json`. It
+timestamps a blocking wait for process exit and enforces the deadline
+separately. The original calibration used a timed wait with polling.
+The published reference times and limits remain frozen. Disclose the timer
+when reporting results and keep comparisons with older timings separate.
+The verifier reaps adopted children before continuing. If process cleanup
+cannot be confirmed, grading stops and the run is incomplete.
+
 All 50 tasks use the same calibration. We ran the reference programs
 serially in three rounds, fs-01 through fs-50 in each round, on one
 Linux x86-64 AMD EPYC 7763 host with the same Docker image. Each fresh
